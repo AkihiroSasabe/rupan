@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import "./App.css";
 
 type HealthResponse = {
   status: string;
@@ -6,6 +7,8 @@ type HealthResponse = {
 
 
 // App という画面部品（Reactコンポーネント）を作る関数
+// JSX (JavaScriptでReactのUIを書くための構文) を return で返す。
+// React がこの記述をもとに、index.html 内の #root 要素の中へ実際の HTML を生
 function App() {
   // return より前は、「バックエンド（サーバー）に接続できるか確認し、その結果を画面に表示する準備」
 
@@ -57,14 +60,43 @@ function App() {
     checkBackend();
   }, []);
 
+  // return (
+  //   <main>
+  //     <h1>Rupan: Rusty Pose Annotation Tool</h1>
+  //     <p>
+  //       Backend: {backendStatus}
+  //     </p>
+  //   </main>
+  // )
   return (
-    <main>
-      <h1>Rupan: Rusty Pose Annotation Tool</h1>
-      <p>
+    <div className="app">
+      <header className="app-header">
+        <h1>Rupan: Rusty Pose Annotation Tool</h1>
+      </header>
+
+      <main className="workspace">
+        <section className="viewer-panel">
+          <h2>Image</h2>
+
+          <div className="viewer-content">
+            IMAGE VIEWER
+          </div>
+        </section>
+
+        <section className="viewer-panel">
+          <h2>CAD</h2>
+
+          <div className="viewer-content">
+            CAD VIEWER
+          </div>
+        </section>
+      </main>
+
+      <footer className="app-footer">
         Backend: {backendStatus}
-      </p>
-    </main>
-  )
+      </footer>
+    </div>
+  );
 }
 
 export default App
