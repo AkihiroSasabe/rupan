@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+
+import AnnotationPage
+  from "./features/annotation/AnnotationPage";
+
 import "./App.css";
 
 type HealthResponse = {
@@ -68,29 +72,15 @@ function App() {
   //     </p>
   //   </main>
   // )
+  // 
+
   return (
     <div className="app">
       <header className="app-header">
         <h1>Rupan: Rusty Pose Annotation Tool</h1>
       </header>
 
-      <main className="workspace">
-        <section className="viewer-panel">
-          <h2>Image</h2>
-
-          <div className="viewer-content">
-            IMAGE VIEWER
-          </div>
-        </section>
-
-        <section className="viewer-panel">
-          <h2>CAD</h2>
-
-          <div className="viewer-content">
-            CAD VIEWER
-          </div>
-        </section>
-      </main>
+      <AnnotationPage />
 
       <footer className="app-footer">
         Backend: {backendStatus}

@@ -6,6 +6,9 @@ export default defineConfig({
   plugins: [react()],
 
   server: {
+    // Hot Module Replacement (HMR) を無効化する設定
+    // ブラウザを再読み込み（リロード）せずに、コードを書き換えた部分だけを瞬時に画面へ反映させる開発支援機能
+    hmr: false,
     proxy: {
       // Vite は /api で始まる通信を見つけると、それを target に転送。
       "/api": {
