@@ -9,20 +9,22 @@ type ImageInfo = {
   height: number;
 };
 
-type Point2 = {
-  x: number;
-  y: number;
+import type { Point2 } from "./types";
+type ImageViewerProps = {
+  point: Point2 | null;
+  onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
+  onImageChange: () => void; // 新しい画像を選択したら、
 };
 
-
-
-function ImageViewer() {
+function ImageViewer({
+  point,
+  onPointChange,
+}: ImageViewerProps) {
   // imageUrl: ブラウザが画像を表示するための一時 URL
   // fileName: 選択したファイル名
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
-  const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
 
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
@@ -45,7 +47,8 @@ function ImageViewer() {
     setImageUrl(url);
     setFileName(file.name);
     setImageInfo(null);
-    setImagePoint(null);
+
+    onImageChange();
   }
 
   function handleImageClick(
@@ -65,7 +68,7 @@ function ImageViewer() {
     const x = displayX * scaleX;
     const y = displayY * scaleY;
 
-    setImagePoint({ x, y });
+    onPointChange({ x, y });
   }
 
   // 作成した一時 URL の後始末
@@ -87,7 +90,6 @@ function ImageViewer() {
     <section className="viewer-panel">
       <div className="viewer-header">
         <div> 
-
           <h2>Image</h2>
 
           {imageInfo && (
@@ -98,12 +100,12 @@ function ImageViewer() {
             </span>
           )}
 
-          {imagePoint && (
+          {point && (
             <span className="image-point-info">
               {" "}
-              x={imagePoint.x.toFixed(1)},
+              x={point.x.toFixed(1)},
               {" "}
-              y={imagePoint.y.toFixed(1)}
+              y={point.y.toFixed(1)}
             </span>
           )}
         </div>
@@ -138,14 +140,15 @@ function ImageViewer() {
                 });
               }}
             />
-            {imagePoint && imageInfo && (
+            {point && imageInfo && (
               <div
                 className="image-point-marker"
                 style={{
-                  left: `${(imagePoint.x / imageInfo.width) * 100}%`,
-                  top: `${(imagePoint.y / imageInfo.height) * 100}%`,
+                  left: `${(point.x / imageInfo.width) * 100}%`,
+                  top: `${(point.y / imageInfo.height) * 100}%`,
                 }}
-              />
+              >
+              </div>
             )}
           </div>
         ) : (
