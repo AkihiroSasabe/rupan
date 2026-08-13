@@ -1,0 +1,6 @@
+{
+    "js/ts.inlayHints.variableTypes.enabled": true,
+    "js/ts.inlayHints.propertyDeclarationTypes.enabled": true,
+    "js/ts.inlayHints.parameterTypes.enabled": true,
+    "js/ts.inlayHints.functionLikeReturnTypes.enabled": true
+}
