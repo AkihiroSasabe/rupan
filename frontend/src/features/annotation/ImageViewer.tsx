@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, MouseEvent } from "react";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
 // useEffect: 外部リソースの後始末などを、状態変化に合わせて実行する仕組み
 // ChangeEvent: TypeScript 用の「ファイル入力欄の値が変わったイベント」という型情報
@@ -9,6 +9,12 @@ type ImageInfo = {
   height: number;
 };
 
+type Point2 = {
+  x: number;
+  y: number;
+};
+
+
 
 function ImageViewer() {
   // imageUrl: ブラウザが画像を表示するための一時 URL
@@ -16,6 +22,7 @@ function ImageViewer() {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
+  const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
 
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
@@ -38,6 +45,27 @@ function ImageViewer() {
     setImageUrl(url);
     setFileName(file.name);
     setImageInfo(null);
+    setImagePoint(null);
+  }
+
+  function handleImageClick(
+    event: MouseEvent<HTMLImageElement>,
+  ) {
+    const image = event.currentTarget;
+
+    // ブラウザ上で実際に表示されている画像の位置とサイズを取得
+    const rect = image.getBoundingClientRect();
+
+    const displayX = event.clientX - rect.left;
+    const displayY = event.clientY - rect.top;
+    const scaleX = image.naturalWidth / rect.width;
+    const scaleY = image.naturalHeight / rect.height;
+
+    // オリジナル画像の画像座標系 (原点左上) に変換
+    const x = displayX * scaleX;
+    const y = displayY * scaleY;
+
+    setImagePoint({ x, y });
   }
 
   // 作成した一時 URL の後始末
@@ -58,15 +86,27 @@ function ImageViewer() {
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
-        <h2>Image</h2>
+        <div> 
 
-        {imageInfo && (
-          <span className="image-info">
-            {imageInfo.height}
-            {" × "}
-            {imageInfo.width}
-          </span>
-        )}
+          <h2>Image</h2>
+
+          {imageInfo && (
+            <span className="image-info">
+              {imageInfo.width}
+              {" × "}
+              {imageInfo.height}
+            </span>
+          )}
+
+          {imagePoint && (
+            <span className="image-point-info">
+              {" "}
+              x={imagePoint.x.toFixed(1)},
+              {" "}
+              y={imagePoint.y.toFixed(1)}
+            </span>
+          )}
+        </div>
 
         {fileName && <p className="image-file-name">{fileName}</p>}
 
@@ -83,19 +123,31 @@ function ImageViewer() {
 
       <div className="viewer-content">
         {imageUrl ? (
-          <img
-            className="image-viewer-image"
-            src={imageUrl}
-            alt={fileName ?? "Selected image"}
-            onLoad={(event) => {
-              const image = event.currentTarget;
+          <div className="image-container">
+            <img
+              className="image-viewer-image"
+              src={imageUrl}
+              alt={fileName ?? "Selected image"}
+              onClick={handleImageClick}
+              onLoad={(event) => {
+                const image = event.currentTarget;
 
-              setImageInfo({
-                width: image.naturalWidth,
-                height: image.naturalHeight,
-              });
-            }}
-          />
+                setImageInfo({
+                  width: image.naturalWidth,
+                  height: image.naturalHeight,
+                });
+              }}
+            />
+            {imagePoint && imageInfo && (
+              <div
+                className="image-point-marker"
+                style={{
+                  left: `${(imagePoint.x / imageInfo.width) * 100}%`,
+                  top: `${(imagePoint.y / imageInfo.height) * 100}%`,
+                }}
+              />
+            )}
+          </div>
         ) : (
           <p>No image selected</p>
         )}
