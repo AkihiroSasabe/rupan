@@ -8,3 +8,9 @@ export type Point3 = {
   y: number;
   z: number;
 };
+
+export type Correspondence = {
+  id: number;
+  imagePoint: Point2;
+  objectPoint: Point3;
+};
