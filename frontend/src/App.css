@@ -167,6 +167,19 @@
   color: #6b7280;
 }
 
+.cad-viewer {
+  position: relative;
+
+  overflow: hidden;
+}
+
+.cad-viewer canvas {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+}
+
 .app-footer {
   padding: 8px 20px;
 
