@@ -1,0 +1,7 @@
+[package]
+name = "pose_cv"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+pose_core = { version = "0.1.0", path = "../pose_core" }

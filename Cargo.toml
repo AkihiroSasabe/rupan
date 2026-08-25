@@ -2,6 +2,7 @@
 resolver = "2"
 
 members = [ 
-    "backend/crates/pose_core",
+    "backend/crates/pose_core", 
+    "backend/crates/pose_cv",
     "backend/crates/pose_server",
 ]

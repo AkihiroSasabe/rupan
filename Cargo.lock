@@ -313,6 +313,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pose_cv"
+version = "0.1.0"
+dependencies = [
+ "pose_core",
+]
+
+[[package]]
 name = "pose_server"
 version = "0.1.0"
 dependencies = [
