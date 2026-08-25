@@ -9,15 +9,17 @@ type ImageInfo = {
   height: number;
 };
 
-import type { Point2 } from "./types";
+import type { Correspondence, Point2 } from "./types";
 type ImageViewerProps = {
   point: Point2 | null;
+  correspondences: Correspondence[];
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
   onImageChange: () => void; // 新しい画像を選択したら、
 };
 
 function ImageViewer({
   point,
+  correspondences,
   onPointChange,
 }: ImageViewerProps) {
   // imageUrl: ブラウザが画像を表示するための一時 URL
@@ -140,6 +142,29 @@ function ImageViewer({
                 });
               }}
             />
+
+            {imageInfo &&
+              correspondences.map((correspondence, index) => {
+                // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
+                // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
+                // map(...) => {return ***} がセットの構文
+                const p = correspondence.imagePoint;
+                // return の中では、対応点ごとに1つの div を作っている。
+                return (
+                  <div
+                    key={index}
+                    className="image-correspondence-marker"
+                    style={{
+                      left: `${(p.x / imageInfo.width) * 100}%`,
+                      top: `${(p.y / imageInfo.height) * 100}%`,
+                    }}
+                  >
+                    {index + 1}
+                  </div>
+                );
+              })
+            }
+
             {point && imageInfo && (
               <div
                 className="image-point-marker"

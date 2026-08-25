@@ -12,20 +12,27 @@ import { OrbitControls }
 import { GLTFLoader }
   from "three/examples/jsm/loaders/GLTFLoader.js";
 
-import type { Point3 }
+// Three.jsで3D空間に番号を表示するための追加機能（addon）
+import {
+  CSS2DObject,
+  CSS2DRenderer,
+} from "three/examples/jsm/renderers/CSS2DRenderer.js";
+
+import type { Correspondence, Point3 }
   from "./types";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと 
 type CadViewerProps = {
   point: Point3 | null;
-
+  correspondences: Correspondence[];
   onPointChange:
     (point: Point3) => void;
 };
 
 function CadViewer({
   point,
+  correspondences,
   onPointChange,
 }: CadViewerProps) {
 
@@ -40,6 +47,24 @@ function CadViewer({
   const modelRef =
     useRef<THREE.Object3D | null>(null);
   
+  // 登録済みCorrespondence marker群
+  const markerGroupRef =
+    useRef<THREE.Group | null>(null);
+
+  const currentMarkerRef =
+    useRef<THREE.Mesh | null>(null);
+
+  // markerの大きさ調整用
+  const modelSizeRef =
+    useRef<number>(1);
+  
+
+  /*
+   * Three.js sceneの初期化。
+   *
+   * Scene / Camera / Renderer / OrbitControls /
+   * GLB / Raycasterなどはここで一度だけ作る。
+   */
   // useEffect() の構文
   // useEffect(() => {
   //   // Three.js の初期化・イベント設定・描画開始
@@ -48,31 +73,22 @@ function CadViewer({
   //   };
   // }, [onPointChange]);
   // 
+  // 3つのuseEffect() 
+  // 1. Three.js全体の初期化・終了処理
+  // 2. 現在選択中のCAD点と、赤色markerの同期
+  // 3. correspondences[]と、登録済みmarker群(青色marker・番号ラベル)の同期
   useEffect(() => {
-    
     // Three.js の Canvas を配置する DOM 要素を取得
     const container = containerRef.current;
-
     if (!container) {
       return;
     }
-
     // 3D モデル、ライト、マーカーを配置する空間
-    const scene =
-      new THREE.Scene();
-
+    const scene = new THREE.Scene();
     // 背景色を濃紺系 (0x111827) にする。
-    scene.background =
-      new THREE.Color(
-        0x111827,
-      );
-
-    const width =
-      container.clientWidth;
-
-    const height =
-      container.clientHeight;
-
+    scene.background =new THREE.Color(0x111827);
+    const width = container.clientWidth;
+    const height = container.clientHeight;
     // 透視投影カメラ (遠近感のあるカメラ)
     const camera =
       new THREE.PerspectiveCamera(
@@ -81,48 +97,46 @@ function CadViewer({
         0.001, // near: 描画する最短距離
         1000, // far: 描画する最長距離
       );
-
+    
+    // WebGL Renderer
     // 3D 空間を Canvas に描画する役割
-    const renderer =
-      new THREE.WebGLRenderer({
-        antialias: true,
-      });
+    const renderer = new THREE.WebGLRenderer({antialias: true,});
+    renderer.setSize(width, height,);
 
-    renderer.setSize(
-      width,
-      height,
-    );
-
-    renderer.setPixelRatio(
-      window.devicePixelRatio,
-    );
+    renderer.setPixelRatio(window.devicePixelRatio,);
 
     // 作成された Canvas を React の div に追加
-    container.appendChild(
-      renderer.domElement,
-    );
+    container.appendChild(renderer.domElement,);
 
+    // CSS2D Renderer
+    // Correspondence番号表示用。
+    const labelRenderer = new CSS2DRenderer();
+
+    labelRenderer.setSize(width, height,);
+    labelRenderer.domElement.style.position = "absolute";
+    labelRenderer.domElement.style.top = "0";
+    labelRenderer.domElement.style.left = "0";
+    labelRenderer.domElement.style.pointerEvents = "none";
+    container.appendChild(labelRenderer.domElement,);
+
+    // Orbit Controls
     // ドラッグによる回転、ホイールによる拡大縮小などを有効化
     const controls =
       new OrbitControls(
         camera,
         renderer.domElement,
       );
-
     // 操作を止めたあとに少し慣性が残る滑らかな動きにする設定
-    controls.enableDamping =
-      true;
+    controls.enableDamping = true;
 
+    // Light
     // 全方向から当たる環境光。影になる部分が真っ黒になるのを防ぐ
     const ambientLight =
       new THREE.AmbientLight(
-        0xffffff,
-        1.5,
+        0xffffff, // color — The light's color
+        1.5,      // intensity — The light's strength/intensity
       );
-
-    scene.add(
-      ambientLight,
-    );
+    scene.add(ambientLight,);
 
     // (1, 1, 1) 方向から当たる平行光。形状の立体感を出す
     const directionalLight =
@@ -130,46 +144,41 @@ function CadViewer({
         0xffffff, // color
         2.0,      // intensity
       );
-
-    directionalLight
-      .position
-      .set(
-        1,
-        1,
-        1,
-      );
-
-    scene.add(
-      directionalLight,
-    );
-
+    directionalLight.position.set(1,1,1,);
+    scene.add(directionalLight,);
+    
+    // 現在選択中の点を表すmarker
+    // 登録済みCorrespondenceとは別。
     // クリック地点を示す赤い球マーカーを準備
-    const markerGeometry =
+    const currentMarkerGeometry =
       new THREE.SphereGeometry(
         1, // The sphere radius
         16, // widthSegments. The number of horizontal segments. Minimum value is `3`.
         16, // heightSegments.The number of vertical segments. Minimum value is `2`.
       );
 
-    const markerMaterial =
+    const currentMarkerMaterial =
       new THREE.MeshBasicMaterial({
         color: 0xff0000,
       });
-
-    const marker =
+    const currentMarker =
       new THREE.Mesh(
-        markerGeometry,
-        markerMaterial,
+        currentMarkerGeometry,
+        currentMarkerMaterial,
       );
-    
     // 最初は非表示
-    marker.visible = false;
+    currentMarker.visible = false;
+    scene.add(currentMarker);
+    currentMarkerRef.current = currentMarker;
 
-    scene.add(marker);
+    // 登録済みCorrespondence marker用Group
+    const markerGroup = new THREE.Group();
+    scene.add(markerGroup,);
+    markerGroupRef.current = markerGroup;
 
+    // GLB Load
     // GLTFLoader は .gltf / .glb 形式を読むためのローダー
-    const loader =
-      new GLTFLoader();
+    const loader = new GLTFLoader();
 
     // GLB を非同期に読む
     // load() は直ちにモデルを返さない。
@@ -202,9 +211,7 @@ function CadViewer({
         // モデルの寸法を計算して、カメラを自動配置
         //   Box3 は直方体の範囲。AABB（Axis-Aligned Bounding Box）のこと。
         //   setFromObject で モデル全体を覆う最小の軸平行直方体を計算
-        const box =
-          new THREE.Box3()
-            .setFromObject(model);
+        const box = new THREE.Box3().setFromObject(model);
 
         // AABB中心 (x, y, z)
         const center =
@@ -213,22 +220,15 @@ function CadViewer({
           );
 
         // 各軸方向の長さ (幅, 高さ, 奥行き)
-        const size =
-          box.getSize(
-            new THREE.Vector3(),
-          );
+        const size = box.getSize(new THREE.Vector3(),);
 
         // モデルの縦・横・奥行きで最大の辺
-        const maxSize =
-          Math.max(
-            size.x,
-            size.y,
-            size.z,
-          );
-
+        const maxSize = Math.max(size.x, size.y, size.z);
+        modelSizeRef.current =
+          maxSize;
+        
         // AABBの最大辺の 2.5 倍をカメラとの距離と設定
-        const distance =
-          maxSize * 2.5;
+        const distance = maxSize * 2.5;
 
         camera.position.set(
           center.x + distance,
@@ -253,16 +253,11 @@ function CadViewer({
         controls.update();
 
         // 原点に XYZ 軸を表示
-        const axes =
-          new THREE.AxesHelper(
-            maxSize * 0.5,
-          );
-
+        const axes = new THREE.AxesHelper(maxSize * 0.5);
         scene.add(axes);
-
-        marker.scale.setScalar(
-          maxSize * 0.02,
-        );
+        
+        // 現在選択中の点を表すmarkerの大きさを指定
+        currentMarker.scale.setScalar(maxSize * 0.02);
       },
 
       undefined, // loader.load() の onProgress 引数。進捗表示は不要と指定。
@@ -280,18 +275,15 @@ function CadViewer({
     // クリック位置に「光線」を飛ばす準備.
     // Raycaster は3D空間でマウスがどのobject上にあるかを求める、mouse picking向けの機能
     // 画面クリックに対応する3D空間上の半直線（レイ）を作り、そのレイがどの三角形に当たったかを調べる機能
-    const raycaster =
-      new THREE.Raycaster();
+    const raycaster = new THREE.Raycaster();
 
     // pointer はマウス位置を格納する2次元ベクトル (Canvas内の座標)
-    const pointer =
-      new THREE.Vector2();
+    const pointer = new THREE.Vector2();
 
     function handleClick(
       event: MouseEvent,
     ) {
-      const model =
-        modelRef.current;
+      const model = modelRef.current;
 
       // GLBがまだロード中なら、クリック計算はできない。そのため処理を何もせず終了。
       if (!model) {
@@ -299,34 +291,21 @@ function CadViewer({
       }
 
       // ブラウザ画面内でのCanvasの位置・表示サイズを取得。
-      // ブラウザ全体の座標から、Canvas内だけの座標に直すために必要。
-      const rect =
-        renderer.domElement
+      // ブラウザ全体の座標から、 Canvas 内だけの座標に直すために必要。
+      // rect は Canvas のこと。
+      const rect = renderer.domElement
           .getBoundingClientRect();
 
       // マウス座標を Three.js の NDC（Normalized Device Coordinates） に変換 (Canvas内の座標[-1,1]に変換)
       // ブラウザの座標は左上が (0, 0)、右下が正方向
       // Three.js のNDCは左下が (-1, -1)、右上が (1, 1)
+      // rect は Canvas のこと。
       pointer.x =
-        (
-          (
-            event.clientX -
-            rect.left
-          ) 
-          / rect.width
-        ) * 2 - 1; // rect は Canvas のこと。
+        ((event.clientX - rect.left) / rect.width) * 2 - 1; 
 
       // y は上下逆なので、-1 をかける
       pointer.y =
-        -(
-          (
-            (
-              event.clientY -
-              rect.top
-            )
-            / rect.height
-          ) * 2 - 1
-        );
+        -(((event.clientY - rect.top) / rect.height) * 2 - 1);
 
       // NDC座標と現在のカメラ姿勢から、「カメラからクリック箇所へ伸びる3Dレイ」を作成
       raycaster.setFromCamera(
@@ -349,15 +328,14 @@ function CadViewer({
       }
 
       // 交点は通常、カメラから近い順に並んでいるので、一番手前の交点を使う。
-      const hit =
-        intersections[0];
+      const hit = intersections[0];
 
-      marker.position.copy(
+      currentMarker.position.copy(
         // hit.point は、クリックされた表面位置のワールド座標
         hit.point,
       );
 
-      marker.visible = true;
+      currentMarker.visible = true;
 
       // hit.point：シーン全体から見たワールド座標
       // objectPoint：モデルを原点としたローカル座標
@@ -385,27 +363,48 @@ function CadViewer({
         handleClick,
       );
 
+    // アニメーションループ
     let animationFrameId: number;
-
     function animate() {
       // 慣性付きのOrbitControlsの位置を少し進める
       controls.update();
-
       // 現在のカメラからシーンをCanvasへ描画
-      renderer.render(
-        scene,
-        camera,
-      );
+      renderer.render(scene, camera,);
+      // CSS2DRendererで、番号labelを描画
+      labelRenderer.render(scene, camera,);
 
       // ブラウザの次の描画タイミングで、もう一度 animate を呼ぶ予約
       // おおむね 60 FPS
-      animationFrameId =
-        requestAnimationFrame(
-          animate,
-        );
+      animationFrameId = requestAnimationFrame(animate,);
     }
-
     animate();
+
+    // Window resize
+    function handleResize() {
+      const newWidth = container.clientWidth;
+      const newHeight = container.clientHeight;
+
+      if (
+        newWidth === 0 ||
+        newHeight === 0
+      ) {
+        return;
+      }
+      camera.aspect = newWidth / newHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(
+        newWidth,
+        newHeight,
+      );
+      labelRenderer.setSize(
+        newWidth,
+        newHeight,
+      );
+    }
+    window.addEventListener(
+      "resize",
+      handleResize,
+    );
 
     // useEffect() の return 内の関数は、「クリーンアップ関数」と呼ばれ、
     // コンポーネントが画面から消える（アンマウントされる）とき、
@@ -416,6 +415,11 @@ function CadViewer({
       // 停止しないと、画面を離れても描画が続く。
       cancelAnimationFrame(
         animationFrameId,
+      );
+
+      window.removeEventListener(
+        "resize",
+        handleResize,
       );
 
       // クリックイベントを解除
@@ -430,10 +434,32 @@ function CadViewer({
       // JavaScriptではThree.jsのGPUリソースを明示的に dispose(=処分) することが重要
       controls.dispose();
 
+      currentMarkerGeometry.dispose();
+      currentMarkerMaterial.dispose();
+      // Correspondence markers
+      markerGroup.children.forEach(
+        (child) => {
+          if (
+            child instanceof
+            THREE.Mesh
+          ) {
+            child.geometry.dispose();
+
+            if (
+              child.material instanceof
+              THREE.Material
+            ) {
+              child.material.dispose();
+            }
+          }
+        },
+      );
+      markerGroup.clear();
       renderer.dispose();
 
-      markerGeometry.dispose();
-      markerMaterial.dispose();
+      modelRef.current = null;
+      markerGroupRef.current = null;
+      currentMarkerRef.current = null;
 
       if (
         container.contains(
@@ -445,9 +471,107 @@ function CadViewer({
           renderer.domElement,
         );
       }
+
+      if (
+        container.contains(
+          labelRenderer.domElement,
+        )
+      ) {
+        container.removeChild(
+          labelRenderer.domElement,
+        );
+      }
     };
   }, [onPointChange]);
-    
+
+  /* 2つ目のuseEffect()。
+   * 現在選択中のPoint3と、Three.js側の赤markerを同期する。
+   * Correspondenceとして登録されて、AnnotationPage側でpoint=nullになった場合、markerも非表示になる。
+   */
+  useEffect(() => {
+    const marker = currentMarkerRef.current;
+    const model = modelRef.current;
+    if (!marker || !model) {
+      return;
+    }
+    if (!point) {
+      marker.visible = false;
+      return;
+    }
+    const localPoint = new THREE.Vector3(point.x, point.y, point.z);
+    const worldPoint = model.localToWorld(localPoint.clone());
+    marker.position.copy(worldPoint);
+    marker.visible = true;
+  }, [point]);
+
+  /* 3つ目のuseEffect()。
+   * correspondences[]と、登録済みmarker群(青色marker・番号ラベル)の同期。
+   * correspondences[]と、Three.js側の登録済みmarker群を同期する。
+   */
+  useEffect(() => {
+    // 登録済みマーカーを入れる箱（group）
+    const group = markerGroupRef.current;
+    // 読み込んだ CAD モデル（model）
+    const model = modelRef.current;
+    if (!group || !model) {
+      return;
+    }
+
+    // 古いmarkerを削除。
+    // Three.js の形状情報（geometry）や見た目の情報（material）は GPU のメモリを使うため、
+    // dispose() で不要になったリソースを明示的に解放する。
+    // React の DOM と違い、Three.js は自動で完全には片付けてくれない。
+    group.children.forEach((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        if (child.material instanceof THREE.Material) {
+          child.material.dispose();
+        }
+      }
+    });
+
+    // 各マーカーに付けた番号ラベルは HTML 要素なので、それも削除。
+    // マーカー再生成前に、古い 番号表示用の DOM 要素（CSS2DObject.element）も明示的に除去
+    group.traverse((object) => {
+      if (object instanceof CSS2DObject) {
+        object.element.remove();
+      }
+    });
+    group.clear();
+
+    // Correspondenceからmarkerを再生成
+    correspondences.forEach((correspondence, index) => {
+        const point = correspondence.objectPoint;
+        const geometry = new THREE.SphereGeometry(
+          modelSizeRef.current * 0.015, // radius — Sphere radius. Expects a Float. Default 1
+          16, // widthSegments — Number of horizontal segments. Minimum value is 3, and the Expects a Integer. Default 32
+          16, // heightSegments — Number of vertical segments. Minimum value is 2, and the Expects a Integer. Default 16
+        );
+        const material = new THREE.MeshBasicMaterial({color: 0x2563eb,});
+        const marker = new THREE.Mesh(geometry, material);
+
+        //
+        // 保存されているPoint3は
+        // object-local座標。
+        //
+        // 表示時にworld座標へ戻す。
+        //
+
+        const localPoint = new THREE.Vector3(point.x, point.y, point.z);
+        const worldPoint = model.localToWorld(localPoint.clone());
+        marker.position.copy(worldPoint);
+
+        // 番号label
+        const labelElement = document.createElement("div");
+        labelElement.className = "cad-point-label";
+        labelElement.textContent = String(index + 1);
+        const label = new CSS2DObject(labelElement);
+        marker.add(label);
+        group.add(marker);
+      });
+  }, [correspondences]);
+
+  
   return (
     <section className="viewer-panel">
       <div className="viewer-header">

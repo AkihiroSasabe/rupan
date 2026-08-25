@@ -38,12 +38,14 @@ function AnnotationPage() {
       <div className="workspace">
         <ImageViewer
           point={imagePoint}
+          correspondences={correspondences}
           onPointChange={setImagePoint}
           onImageChange={() => setImagePoint(null)}
         />
 
         <CadViewer
           point={objectPoint}
+          correspondences={correspondences}
           onPointChange={setObjectPoint}
         />
       </div>
@@ -56,6 +58,10 @@ function AnnotationPage() {
           Add Correspondence
         </button>
       </div>
+
+      <CorrespondenceList
+        correspondences={correspondences}
+      />
     </main>
   );
 }
