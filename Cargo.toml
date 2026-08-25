@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 
-members = [
+members = [ 
+    "backend/crates/pose_core",
     "backend/crates/pose_server",
 ]

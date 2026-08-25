@@ -1,7 +1,4 @@
-use axum::{
-    routing::get,
-    Json, Router,
-};
+use axum::{Json, Router, routing::get};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -15,8 +12,7 @@ async fn health() -> Json<HealthResponse> {
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new()
-        .route("/api/v1/health", get(health));
+    let app = Router::new().route("/api/v1/health", get(health));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
         .await
@@ -24,7 +20,5 @@ async fn main() {
 
     println!("Server running at http://127.0.0.1:3000");
 
-    axum::serve(listener, app)
-        .await
-        .unwrap();
+    axum::serve(listener, app).await.unwrap();
 }
