@@ -455,6 +455,8 @@ name = "pose_server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "pose_core",
+ "pose_cv",
  "serde",
  "tokio",
 ]
