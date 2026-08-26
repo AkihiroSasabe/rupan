@@ -1,14 +1,24 @@
+use opencv::{
+    calib3d,
+    core::{self, Mat, Point2d, Point3d, Vector},
+    prelude::*,
+};
 use pose_core::{CameraIntrinsics, Correspondence, Pose};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub enum PoseEstimationError {
     NotEnoughCorrespondences { provided: usize, required: usize },
-
+    OpenCv(opencv::Error),
     EstimationFailed,
+}
+impl From<opencv::Error> for PoseEstimationError {
+    fn from(error: opencv::Error) -> Self {
+        Self::OpenCv(error)
+    }
 }
 
 pub fn solve_pnp(
-    _camera: &CameraIntrinsics,
+    camera_intrinsics: &CameraIntrinsics,
     correspondences: &[Correspondence],
 ) -> Result<Pose, PoseEstimationError> {
     const MIN_CORRESPONDENCES: usize = 4;
@@ -20,7 +30,80 @@ pub fn solve_pnp(
         });
     }
 
-    Err(PoseEstimationError::EstimationFailed)
+    let mut image_points = Vector::<Point2d>::new();
+    let mut object_points = Vector::<Point3d>::new();
+    for correspondence in correspondences {
+        image_points.push(Point2d::new(
+            correspondence.image_point.x,
+            correspondence.image_point.y,
+        ));
+        object_points.push(Point3d::new(
+            correspondence.object_point.x,
+            correspondence.object_point.y,
+            correspondence.object_point.z,
+        ));
+    }
+
+    let camera_matrix = Mat::from_slice_2d(&[
+        [camera_intrinsics.fx, 0.0, camera_intrinsics.cx],
+        [0.0, camera_intrinsics.fy, camera_intrinsics.cy],
+        [0.0, 0.0, 1.0],
+    ])?;
+
+    // まだ、CameraIntrinsicsに歪み係数を持たせていない
+    // k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0
+    let dist_coeffs = Mat::zeros(5, 1, core::CV_64F)?.to_mat()?;
+
+    let mut rvec = Mat::default(); // Rodrigues rotation vector
+    let mut tvec = Mat::default();
+
+    let success = calib3d::solve_pnp(
+        &object_points,
+        &image_points,
+        &camera_matrix,
+        &dist_coeffs,
+        &mut rvec,
+        &mut tvec,
+        false,
+        calib3d::SOLVEPNP_ITERATIVE,
+    )?;
+
+    if !success {
+        return Err(PoseEstimationError::EstimationFailed);
+    }
+
+    let mut rotation_matrix = Mat::default();
+    calib3d::rodrigues(&rvec, &mut rotation_matrix, &mut core::no_array())?;
+
+    // OpenCV MatからRust配列へ変換
+    let rotation = [
+        [
+            *rotation_matrix.at_2d::<f64>(0, 0)?,
+            *rotation_matrix.at_2d::<f64>(0, 1)?,
+            *rotation_matrix.at_2d::<f64>(0, 2)?,
+        ],
+        [
+            *rotation_matrix.at_2d::<f64>(1, 0)?,
+            *rotation_matrix.at_2d::<f64>(1, 1)?,
+            *rotation_matrix.at_2d::<f64>(1, 2)?,
+        ],
+        [
+            *rotation_matrix.at_2d::<f64>(2, 0)?,
+            *rotation_matrix.at_2d::<f64>(2, 1)?,
+            *rotation_matrix.at_2d::<f64>(2, 2)?,
+        ],
+    ];
+
+    let translation = [
+        *tvec.at_2d::<f64>(0, 0)?,
+        *tvec.at_2d::<f64>(1, 0)?,
+        *tvec.at_2d::<f64>(2, 0)?,
+    ];
+
+    Ok(Pose {
+        rotation_matrix: rotation,
+        translation: translation,
+    })
 }
 
 #[cfg(test)]
@@ -28,12 +111,14 @@ mod tests {
     use super::*;
     use pose_core::{Point2, Point3};
 
-    fn dummy_camera() -> CameraIntrinsics {
+    fn dummy_camera_intrinsics() -> CameraIntrinsics {
         CameraIntrinsics {
-            fx: 1000.0,
-            fy: 1000.0,
-            cx: 320.0,
-            cy: 240.0,
+            // Intel RealSense D415 nominal FOV at 1280x720: H=69.4°, V=42.5°.
+            // f = image_size / (2 * tan(FOV / 2)).
+            fx: 924.3,
+            fy: 925.1,
+            cx: 640.0,
+            cy: 360.0,
         }
     }
 
@@ -51,7 +136,7 @@ mod tests {
 
     #[test]
     fn solve_pnp_rejects_too_few_correspondences() {
-        let camera = dummy_camera();
+        let camera_intrinsics = dummy_camera_intrinsics();
 
         let correspondences = vec![
             dummy_correspondence(),
@@ -59,30 +144,165 @@ mod tests {
             dummy_correspondence(),
         ];
 
-        let result = solve_pnp(&camera, &correspondences);
+        let result = solve_pnp(&camera_intrinsics, &correspondences);
 
-        assert_eq!(
-            result,
-            Err(PoseEstimationError::NotEnoughCorrespondences {
-                provided: 3,
-                required: 4,
-            },),
+        match result {
+            Err(PoseEstimationError::NotEnoughCorrespondences { provided, required }) => {
+                assert_eq!(provided, 3);
+                assert_eq!(required, 4);
+            }
+            _ => panic!("expected NotEnoughCorrespondences"),
+        }
+    }
+
+    // 行列同士の積を計算する関数
+    fn multiply_matrices(mat0: &[[f64; 3]; 3], mat1: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+        let mut product = [[0.0; 3]; 3];
+        for row in 0..3 {
+            for column in 0..3 {
+                for index in 0..3 {
+                    product[row][column] += mat0[row][index] * mat1[index][column];
+                }
+            }
+        }
+        return product;
+    }
+
+    // 行列とベクトルの積を計算する関数
+    fn multiply_matrix_vector(matrix: &[[f64; 3]; 3], vector: &[f64; 3]) -> [f64; 3] {
+        let mut product = [0.0; 3];
+        for row in 0..3 {
+            for index in 0..3 {
+                product[row] += matrix[row][index] * vector[index];
+            }
+        }
+        return product;
+    }
+
+    // ベクトル同士の和を計算する関数
+    fn add_vectors(vec0: &[f64; 3], vec1: &[f64; 3]) -> [f64; 3] {
+        let mut sum = [0.0; 3];
+        for i in 0..3 {
+            sum[i] = vec0[i] + vec1[i];
+        }
+        return sum;
+    }
+
+    // 回転と平行移動による座標変換を行う関数
+    fn transform_point(rotation: &[[f64; 3]; 3], translation: &[f64; 3], point: &Point3) -> Point3 {
+        let point_3d = [point.x, point.y, point.z];
+        let mut transformed_point_3d = multiply_matrix_vector(rotation, &point_3d);
+        transformed_point_3d = add_vectors(&transformed_point_3d, translation);
+        return Point3 {
+            x: transformed_point_3d[0],
+            y: transformed_point_3d[1],
+            z: transformed_point_3d[2],
+        };
+    }
+
+    // 3D点をカメラの画像平面に射影する関数
+    fn project_point(camera_intrinsics: &CameraIntrinsics, point: &Point3) -> Point2 {
+        // assert!(point.z > 0.0, "synthetic point must be in front of camera");
+
+        Point2 {
+            x: camera_intrinsics.fx * point.x / point.z + camera_intrinsics.cx,
+            y: camera_intrinsics.fy * point.y / point.z + camera_intrinsics.cy,
+        }
+    }
+
+    // 外因性のxyz順のオイラー角から、回転行列を生成する関数
+    fn calc_rotation_matrix_from_euler_angles(roll: f64, pitch: f64, yaw: f64) -> [[f64; 3]; 3] {
+        let rot_x = [
+            [1.0, 0.0, 0.0],
+            [0.0, roll.cos(), -roll.sin()],
+            [0.0, roll.sin(), roll.cos()],
+        ];
+        let rot_y = [
+            [pitch.cos(), 0.0, pitch.sin()],
+            [0.0, 1.0, 0.0],
+            [-pitch.sin(), 0.0, pitch.cos()],
+        ];
+
+        let rot_z = [
+            [yaw.cos(), -yaw.sin(), 0.0],
+            [yaw.sin(), yaw.cos(), 0.0],
+            [0.0, 0.0, 1.0],
+        ];
+        let rot = multiply_matrices(&rot_z, &multiply_matrices(&rot_y, &rot_x));
+        return rot;
+    }
+
+    fn assert_close(actual: f64, expected: f64, tolerance: f64) {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "actual={actual}, expected={expected}, tolerance={tolerance}",
         );
     }
 
     #[test]
-    fn solve_pnp_reaches_estimator_with_four_points() {
-        let camera = dummy_camera();
+    fn solve_pnp_recovers_known_pose() {
+        let camera_intrinsics = dummy_camera_intrinsics();
 
-        let correspondences = vec![
-            dummy_correspondence(),
-            dummy_correspondence(),
-            dummy_correspondence(),
-            dummy_correspondence(),
-        ];
+        // Ground-truth の rotation
+        let roll = 10.0_f64.to_radians();
+        let pitch = 15.0_f64.to_radians();
+        let yaw = 20.0_f64.to_radians();
+        let expected_rotation = calc_rotation_matrix_from_euler_angles(roll, pitch, yaw);
 
-        let result = solve_pnp(&camera, &correspondences);
+        // Ground-truth の translation (単位: メートル)
+        // 撮影距離 30cm
+        let expected_translation = [0.020, -0.040, 0.300];
 
-        assert_eq!(result, Err(PoseEstimationError::EstimationFailed,),);
+        // 直方体の物体
+        let x_size = 0.015;
+        let y_size = 0.030;
+        let z_size = 0.050;
+        let mut object_points = vec![];
+        for mask in 0..1 << 3 {
+            for i in 0..3 {
+                let x = if mask & 1 << 0 != 0 { x_size } else { -x_size } / 2.0;
+                let y = if mask & 1 << 1 != 0 { y_size } else { -y_size } / 2.0;
+                let z = if mask & 1 << 2 != 0 { z_size } else { -z_size } / 2.0;
+                object_points.push(Point3 { x, y, z });
+            }
+        }
+
+        // 完璧な 2D-3D 対応セットを生成
+        let correspondences: Vec<Correspondence> = object_points
+            .into_iter()
+            .map(|object_point| {
+                let transformed_point =
+                    transform_point(&expected_rotation, &expected_translation, &object_point);
+                let image_point = project_point(&camera_intrinsics, &transformed_point);
+                Correspondence {
+                    image_point,
+                    object_point,
+                }
+            })
+            .collect();
+
+        // pnpのアルゴリズムによる、推定姿勢を取得
+        let estimated_pose =
+            solve_pnp(&camera_intrinsics, &correspondences).expect("solve_pnp should succeed");
+
+        // rotation matrix の確認
+        const TOLERANCE: f64 = 1e-4;
+        for row in 0..3 {
+            for col in 0..3 {
+                assert_close(
+                    estimated_pose.rotation_matrix[row][col],
+                    expected_rotation[row][col],
+                    TOLERANCE,
+                );
+            }
+        }
+        // translation の確認
+        for i in 0..3 {
+            assert_close(
+                estimated_pose.translation[i],
+                expected_translation[i],
+                TOLERANCE,
+            );
+        }
     }
 }
