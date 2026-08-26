@@ -42,7 +42,6 @@
   padding: 12px;
 }
 
-
 .viewer-panel {
   display: flex;
   flex-direction: column;
@@ -185,7 +184,6 @@
   height: 100%;
 }
 
-
 .cad-point-label {
   width: 22px;
   height: 22px;
@@ -207,7 +205,6 @@
 
   pointer-events: none;
 }
-
 
 .app-footer {
   padding: 8px 20px;

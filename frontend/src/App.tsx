@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 
-import AnnotationPage
-  from "./features/annotation/AnnotationPage";
+import AnnotationPage from "./features/annotation/AnnotationPage";
 
 import "./App.css";
 
 type HealthResponse = {
   status: string;
 };
-
 
 // App という画面部品（Reactコンポーネント）を作る関数
 // JSX (JavaScriptでReactのUIを書くための構文) を return で返す。
@@ -22,18 +20,16 @@ function App() {
   // backendStatus は現在の状態を表す変数
   //    最初の値は "checking..."（確認中）
   // setBackendStatus は backendStatus の値を更新するための関数
-  const [backendStatus, setBackendStatus] =
-    useState<string>("checking...");
+  const [backendStatus, setBackendStatus] = useState<string>("checking...");
 
-
-  // useEffect(() => {...}, []) 
+  // useEffect(() => {...}, [])
   //     第1引数：あとで実行してほしい関数
   //     第2引数：第1引数の関数を「いつ再実行するか」を決める依存配列。
   //         リストは、どの値が変わったら、この処理をもう一度動かすか を指定。
   //         空の配列 []：監視する値がない → 初回表示後だけ実行
 
   useEffect(() => {
-    // useEffect は「画面が最初に表示されたあとで実行したい処理」を書く場所。  
+    // useEffect は「画面が最初に表示されたあとで実行したい処理」を書く場所。
     async function checkBackend() {
       // ここではバックエンドへの接続確認を開始。
       // サーバーとの通信には少し時間がかかるため、async を付けている。
@@ -42,18 +38,13 @@ function App() {
         const response = await fetch("/api/v1/health");
 
         if (!response.ok) {
-          throw new Error(
-            `HTTP error: ${response.status}`,
-          );
+          throw new Error(`HTTP error: ${response.status}`);
         }
 
-        const data: HealthResponse =
-          await response.json();
+        const data: HealthResponse = await response.json();
 
         setBackendStatus(
-          data.status === "ok"
-            ? "connected"
-            : "unexpected response",
+          data.status === "ok" ? "connected" : "unexpected response",
         );
       } catch (error) {
         console.error(error);
@@ -72,7 +63,7 @@ function App() {
   //     </p>
   //   </main>
   // )
-  // 
+  //
 
   return (
     <div className="app">
@@ -82,11 +73,9 @@ function App() {
 
       <AnnotationPage />
 
-      <footer className="app-footer">
-        Backend: {backendStatus}
-      </footer>
+      <footer className="app-footer">Backend: {backendStatus}</footer>
     </div>
   );
 }
 
-export default App
+export default App;

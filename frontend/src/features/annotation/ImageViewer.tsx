@@ -31,11 +31,13 @@ function ImageViewer({
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event
-      .target // 変更された <input> 要素
-      .files // 選択ファイルのリスト
-      ?. // ?. は、optional chaining。files が存在しない場合に例外を出さず undefined にする
-      [0]; // 先頭の1ファイル
+    const file =
+      event
+        .target // 変更された <input> 要素
+
+        .files // 選択ファイルのリスト
+      // ?. は、optional chaining。files が存在しない場合に例外を出さず undefined にする
+      ?.[0]; // 先頭の1ファイル
 
     // ファイルが取得できなければ何もしない。キャンセル操作などへの防御。
     if (!file) {
@@ -53,9 +55,7 @@ function ImageViewer({
     onImageChange();
   }
 
-  function handleImageClick(
-    event: MouseEvent<HTMLImageElement>,
-  ) {
+  function handleImageClick(event: MouseEvent<HTMLImageElement>) {
     const image = event.currentTarget;
 
     // ブラウザ上で実際に表示されている画像の位置とサイズを取得
@@ -83,15 +83,15 @@ function ImageViewer({
           URL.revokeObjectURL(imageUrl);
         }
       };
-    }, 
-    [imageUrl] // [imageUrl] は依存配列。imageUrl が変わったときだけ、この effect を更新する
+    },
+    [imageUrl], // [imageUrl] は依存配列。imageUrl が変わったときだけ、この effect を更新する
   );
 
   // 画面構造 (JSX) を返す。JSX は HTML によく似た記法。
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
-        <div> 
+        <div>
           <h2>Image</h2>
 
           {imageInfo && (
@@ -105,9 +105,7 @@ function ImageViewer({
           {point && (
             <span className="image-point-info">
               {" "}
-              x={point.x.toFixed(1)},
-              {" "}
-              y={point.y.toFixed(1)}
+              x={point.x.toFixed(1)}, y={point.y.toFixed(1)}
             </span>
           )}
         </div>
@@ -116,12 +114,7 @@ function ImageViewer({
 
         <label className="file-button">
           Open Image
-          
-          <input
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-          />
+          <input type="file" accept="image/*" onChange={handleFileChange} />
         </label>
       </div>
 
@@ -162,8 +155,7 @@ function ImageViewer({
                     {index + 1}
                   </div>
                 );
-              })
-            }
+              })}
 
             {point && imageInfo && (
               <div
@@ -172,8 +164,7 @@ function ImageViewer({
                   left: `${(point.x / imageInfo.width) * 100}%`,
                   top: `${(point.y / imageInfo.height) * 100}%`,
                 }}
-              >
-              </div>
+              ></div>
             )}
           </div>
         ) : (
