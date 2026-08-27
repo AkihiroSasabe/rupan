@@ -39,7 +39,40 @@
 
 .correspondence-controls {
   flex: 0 0 auto;
+  gap: 8px;
   padding: 12px;
+}
+
+.pose-result {
+  margin: 12px;
+  padding: 12px;
+
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+
+  background: white;
+}
+
+.pose-result pre {
+  padding: 8px;
+
+  overflow-x: auto;
+
+  background: #f3f4f6;
+
+  font-family: monospace;
+}
+
+.pnp-error {
+  margin: 12px;
+  padding: 10px;
+
+  border: 1px solid #ef4444;
+  border-radius: 6px;
+
+  color: #b91c1c;
+
+  background: #fef2f2;
 }
 
 .viewer-panel {

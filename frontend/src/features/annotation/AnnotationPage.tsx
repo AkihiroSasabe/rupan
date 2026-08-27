@@ -3,7 +3,23 @@ import { useState } from "react";
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
 import CorrespondenceList from "./CorrespondenceList";
-import type { Point2, Point3, Correspondence } from "./types";
+import { solvePnp } from "./api/pnp";
+import type {
+  Point2,
+  Point3,
+  Correspondence,
+  CameraIntrinsics,
+  Pose,
+} from "./types";
+
+// TypeScript は type と class が異なるので注意。
+// type は a = new CameraIntrinsics() のようには、インスタンス化しない。
+const CAMERA_INTRINSICS: CameraIntrinsics = {
+  fx: 800.0,
+  fy: 800.0,
+  cx: 320.0,
+  cy: 240.0,
+};
 
 function AnnotationPage() {
   // stateを子(ImageViewer())から、親(AnnotationPage())に持ち上げる（lifting state up）
@@ -11,6 +27,9 @@ function AnnotationPage() {
   const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
   const [objectPoint, setObjectPoint] = useState<Point3 | null>(null);
   const [correspondences, setCorrespondences] = useState<Correspondence[]>([]);
+  const [pose, setPose] = useState<Pose | null>(null);
+  const [pnpError, setPnpError] = useState<string | null>(null);
+  const [isSolving, setIsSolving] = useState(false);
 
   // 画像と物体の両方の点が選ばれているときだけ対応点を追加する関数
   function addCorrespondence() {
@@ -27,6 +46,25 @@ function AnnotationPage() {
 
     setImagePoint(null);
     setObjectPoint(null);
+  }
+
+  async function handleSolvePnp() {
+    setIsSolving(true);
+    setPnpError(null);
+
+    try {
+      const estimatedPose = await solvePnp(CAMERA_INTRINSICS, correspondences);
+
+      setPose(estimatedPose);
+    } catch (error) {
+      if (error instanceof Error) {
+        setPnpError(error.message);
+      } else {
+        setPnpError("Unknown PnP error");
+      }
+    } finally {
+      setIsSolving(false);
+    }
   }
 
   return (
@@ -53,9 +91,38 @@ function AnnotationPage() {
         >
           Add Correspondence
         </button>
+        <button
+          onClick={handleSolvePnp}
+          disabled={correspondences.length < 4 || isSolving}
+        >
+          {isSolving ? "Solving..." : "Solve PnP"}
+        </button>
       </div>
 
       <CorrespondenceList correspondences={correspondences} />
+      {pnpError && <div className="pnp-error">PnP error: {pnpError}</div>}
+      {pose && (
+        <section className="pose-result">
+          <h3>Estimated Pose</h3>
+          <h4>Rotation Matrix</h4>
+          {/* prettier-ignore */}
+          <pre>
+            {pose.rotationMatrix
+              .map((row) => 
+                row.map((value) => value.toFixed(6))
+                  .join("  "))
+              .join("\n")}
+          </pre>
+          <h4>Translation</h4>
+          {/* prettier-ignore */}
+          <pre>
+            {pose.translation
+              .map((value) => value.toFixed(6))
+              .join("  ")
+            }
+          </pre>
+        </section>
+      )}
     </main>
   );
 }

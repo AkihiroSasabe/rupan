@@ -21,6 +21,7 @@ function ImageViewer({
   point,
   correspondences,
   onPointChange,
+  onImageChange,
 }: ImageViewerProps) {
   // imageUrl: ブラウザが画像を表示するための一時 URL
   // fileName: 選択したファイル名
