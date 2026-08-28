@@ -1,4 +1,8 @@
-import type { CameraIntrinsics, Correspondence, Pose } from "../types";
+import type {
+  CameraIntrinsics,
+  Correspondence,
+  PoseEstimationResult,
+} from "../types";
 
 // Backend API DTO (DTO: Data Transfer Object)
 // DTO はデザインパターンの一種で、アプリケーションソフトウェアのサブシステム間でデータを転送するのに使う。
@@ -48,16 +52,27 @@ type SolvePnpResponseDto = {
 
     translation: [number, number, number];
   };
+  reprojection_error: {
+    mean_px: number;
+    rmse_px: number;
+    per_point_px: number[];
+  };
 };
 
 type ErrorResponseDto = {
   error: string;
 };
 
+// Promise は、
+// 「今はまだ結果がないけれど、あとで成功した結果か失敗した理由を返す約束」
+// を表すJavaScript/TypeScriptの仕組み。Promiseには主に3つの状態がある。
+//   pending：処理中
+//   fulfilled：成功して値が得られた
+//   rejected：失敗してエラーになった
 export async function solvePnp(
   camera_intrinsics: CameraIntrinsics,
   correspondences: Correspondence[],
-): Promise<Pose> {
+): Promise<PoseEstimationResult> {
   const request: SolvePnpRequestDto = {
     camera_intrinsics,
 
@@ -96,7 +111,14 @@ export async function solvePnp(
   }
   const data: SolvePnpResponseDto = await response.json();
   return {
-    rotationMatrix: data.pose.rotation_matrix,
-    translation: data.pose.translation,
+    pose: {
+      rotationMatrix: data.pose.rotation_matrix,
+      translation: data.pose.translation,
+    },
+    reprojectionError: {
+      meanPx: data.reprojection_error.mean_px,
+      rmsePx: data.reprojection_error.rmse_px,
+      perPointPx: data.reprojection_error.per_point_px,
+    },
   };
 }

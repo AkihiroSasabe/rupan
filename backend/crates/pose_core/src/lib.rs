@@ -33,6 +33,19 @@ pub struct Pose {
     pub translation: [f64; 3],
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReprojectionError {
+    pub mean_px: f64,
+    pub rmse_px: f64,
+    pub per_point_px: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PoseEstimationResult {
+    pub pose: Pose,
+    pub reprojection_error: ReprojectionError,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

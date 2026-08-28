@@ -3,7 +3,7 @@ use opencv::{
     core::{self, Mat, Point2d, Point3d, Vector},
     prelude::*,
 };
-use pose_core::{CameraIntrinsics, Correspondence, Pose};
+use pose_core::{CameraIntrinsics, Correspondence, Pose, PoseEstimationResult, ReprojectionError};
 
 #[derive(Debug)]
 pub enum PoseEstimationError {
@@ -20,7 +20,7 @@ impl From<opencv::Error> for PoseEstimationError {
 pub fn solve_pnp(
     camera_intrinsics: &CameraIntrinsics,
     correspondences: &[Correspondence],
-) -> Result<Pose, PoseEstimationError> {
+) -> Result<PoseEstimationResult, PoseEstimationError> {
     const MIN_CORRESPONDENCES: usize = 4;
 
     if correspondences.len() < MIN_CORRESPONDENCES {
@@ -100,10 +100,52 @@ pub fn solve_pnp(
         *tvec.at_2d::<f64>(2, 0)?,
     ];
 
-    Ok(Pose {
+    // PnPの推定姿勢で3D点を再投影
+    let mut projected_points = Vector::<Point2d>::new();
+    calib3d::project_points_def(
+        &object_points,
+        &rvec,
+        &tvec,
+        &camera_matrix,
+        &dist_coeffs,
+        &mut projected_points,
+    )?;
+
+    // 各点の再投影誤差 (pixel単位) を計算
+    let mut per_point_errors = Vec::with_capacity(correspondences.len());
+    for i in 0..correspondences.len() {
+        let observed = image_points.get(i)?;
+        let projected = projected_points.get(i)?;
+        let dx = observed.x - projected.x;
+        let dy = observed.y - projected.y;
+        let error = (dx * dx + dy * dy).sqrt();
+        per_point_errors.push(error);
+    }
+
+    let mean_error = per_point_errors.iter().sum::<f64>() / per_point_errors.len() as f64;
+    // RMSEは大きな外れ値にMeanより敏感なので、PnPの品質を見る値として便利
+    let mean_squared_error = per_point_errors
+        .iter()
+        .map(|error| error * error)
+        .sum::<f64>()
+        / per_point_errors.len() as f64;
+    let rmse = mean_squared_error.sqrt();
+
+    let pose = Pose {
         rotation_matrix: rotation,
         translation: translation,
-    })
+    };
+
+    let reprojection_error = ReprojectionError {
+        mean_px: mean_error,
+        rmse_px: rmse,
+        per_point_px: per_point_errors,
+    };
+
+    return Ok(PoseEstimationResult {
+        pose,
+        reprojection_error,
+    });
 }
 
 #[cfg(test)]
@@ -282,8 +324,9 @@ mod tests {
             .collect();
 
         // pnpのアルゴリズムによる、推定姿勢を取得
-        let estimated_pose =
+        let estimated_result =
             solve_pnp(&camera_intrinsics, &correspondences).expect("solve_pnp should succeed");
+        let estimated_pose = &estimated_result.pose;
 
         // rotation matrix の確認
         const TOLERANCE: f64 = 1e-4;
@@ -304,5 +347,17 @@ mod tests {
                 TOLERANCE,
             );
         }
+
+        // 再投影誤差 の確認
+        assert!(
+            estimated_result.reprojection_error.rmse_px < TOLERANCE,
+            "Reprojection RMSE too large: {}",
+            estimated_result.reprojection_error.rmse_px,
+        );
+
+        assert_eq!(
+            estimated_result.reprojection_error.per_point_px.len(),
+            correspondences.len()
+        );
     }
 }

@@ -31,3 +31,14 @@ export type Pose = {
 
   translation: [number, number, number];
 };
+
+export type ReprojectionError = {
+  meanPx: number;
+  rmsePx: number;
+  perPointPx: number[];
+};
+
+export type PoseEstimationResult = {
+  pose: Pose;
+  reprojectionError: ReprojectionError;
+};

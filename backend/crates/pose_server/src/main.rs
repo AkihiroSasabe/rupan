@@ -4,7 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use pose_core::{CameraIntrinsics, Correspondence, Pose};
+use pose_core::{CameraIntrinsics, Correspondence, Pose, ReprojectionError};
 use pose_cv::{PoseEstimationError, solve_pnp};
 use serde::{Deserialize, Serialize};
 
@@ -28,14 +28,18 @@ struct SolvePnpRequest {
 #[derive(Debug, Serialize)]
 struct SolvePnpResponse {
     pose: Pose,
+    reprojection_error: ReprojectionError,
 }
 
 async fn solve_pnp_handler(
     Json(request): Json<SolvePnpRequest>,
 ) -> Result<Json<SolvePnpResponse>, ApiError> {
-    let pose = solve_pnp(&request.camera_intrinsics, &request.correspondences)?;
+    let estimated_result = solve_pnp(&request.camera_intrinsics, &request.correspondences)?;
 
-    Ok(Json(SolvePnpResponse { pose }))
+    Ok(Json(SolvePnpResponse {
+        pose: estimated_result.pose,
+        reprojection_error: estimated_result.reprojection_error,
+    }))
 }
 
 // API error

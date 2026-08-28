@@ -10,6 +10,7 @@ import type {
   Correspondence,
   CameraIntrinsics,
   Pose,
+  ReprojectionError,
 } from "./types";
 
 // TypeScript は type と class が異なるので注意。
@@ -28,6 +29,8 @@ function AnnotationPage() {
   const [objectPoint, setObjectPoint] = useState<Point3 | null>(null);
   const [correspondences, setCorrespondences] = useState<Correspondence[]>([]);
   const [pose, setPose] = useState<Pose | null>(null);
+  const [reprojectionError, setReprojectionError] =
+    useState<ReprojectionError | null>(null);
   const [pnpError, setPnpError] = useState<string | null>(null);
   const [isSolving, setIsSolving] = useState(false);
 
@@ -53,10 +56,16 @@ function AnnotationPage() {
     setPnpError(null);
 
     try {
-      const estimatedPose = await solvePnp(CAMERA_INTRINSICS, correspondences);
+      const estimated_result = await solvePnp(
+        CAMERA_INTRINSICS,
+        correspondences,
+      );
 
-      setPose(estimatedPose);
+      setPose(estimated_result.pose);
+      setReprojectionError(estimated_result.reprojectionError);
     } catch (error) {
+      setPose(null);
+      setReprojectionError(null);
       if (error instanceof Error) {
         setPnpError(error.message);
       } else {
@@ -122,6 +131,20 @@ function AnnotationPage() {
             }
           </pre>
         </section>
+      )}
+      {reprojectionError && (
+        <div>
+          <h4>Reprojection Error</h4>
+          <p>Mean: {reprojectionError.meanPx.toFixed(3)} px</p>
+          <p>RMSE: {reprojectionError.rmsePx.toFixed(3)} px</p>
+          <ol>
+            {reprojectionError.perPointPx.map((error, index) => (
+              <li key={index}>
+                #{index + 1}: {error.toFixed(3)} px
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
     </main>
   );
