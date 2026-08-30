@@ -3,24 +3,25 @@ import { useState } from "react";
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
 import CorrespondenceList from "./CorrespondenceList";
+import CameraLoader from "./CameraLoader";
 import { solvePnp } from "./api/pnp";
 import type {
   Point2,
   Point3,
   Correspondence,
-  CameraIntrinsics,
+  Camera,
   Pose,
   ReprojectionError,
 } from "./types";
 
 // TypeScript は type と class が異なるので注意。
 // type は a = new CameraIntrinsics() のようには、インスタンス化しない。
-const CAMERA_INTRINSICS: CameraIntrinsics = {
-  fx: 800.0,
-  fy: 800.0,
-  cx: 320.0,
-  cy: 240.0,
-};
+// const CAMERA_INTRINSICS: CameraIntrinsics = {
+//   fx: 800.0,
+//   fy: 800.0,
+//   cx: 320.0,
+//   cy: 240.0,
+// };
 
 function AnnotationPage() {
   // stateを子(ImageViewer())から、親(AnnotationPage())に持ち上げる（lifting state up）
@@ -33,6 +34,7 @@ function AnnotationPage() {
     useState<ReprojectionError | null>(null);
   const [pnpError, setPnpError] = useState<string | null>(null);
   const [isSolving, setIsSolving] = useState(false);
+  const [camera, setCamera] = useState<Camera | null>(null);
 
   // 画像と物体の両方の点が選ばれているときだけ対応点を追加する関数
   function addCorrespondence() {
@@ -52,14 +54,14 @@ function AnnotationPage() {
   }
 
   async function handleSolvePnp() {
+    if (!camera) {
+      setPnpError("Camera calibration is not loaded");
+      return;
+    }
     setIsSolving(true);
     setPnpError(null);
-
     try {
-      const estimated_result = await solvePnp(
-        CAMERA_INTRINSICS,
-        correspondences,
-      );
+      const estimated_result = await solvePnp(camera, correspondences);
 
       setPose(estimated_result.pose);
       setReprojectionError(estimated_result.reprojectionError);
@@ -74,6 +76,15 @@ function AnnotationPage() {
     } finally {
       setIsSolving(false);
     }
+  }
+
+  function handleCameraChange(newCamera: Camera) {
+    setCamera(newCamera);
+
+    // やっぱりカメラの設定値を変えたときに、以前のPoseを無効にしたくないのでコメントアウト。
+    // setPose(null);
+    // setReprojectionError(null);
+    // setPnpError(null);
   }
 
   return (
@@ -92,7 +103,7 @@ function AnnotationPage() {
           onPointChange={setObjectPoint}
         />
       </div>
-
+      <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
       <div className="correspondence-controls">
         <button
           onClick={addCorrespondence}
@@ -102,7 +113,7 @@ function AnnotationPage() {
         </button>
         <button
           onClick={handleSolvePnp}
-          disabled={correspondences.length < 4 || isSolving}
+          disabled={!camera || correspondences.length < 4 || isSolving}
         >
           {isSolving ? "Solving..." : "Solve PnP"}
         </button>

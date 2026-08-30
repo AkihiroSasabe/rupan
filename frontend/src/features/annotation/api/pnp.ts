@@ -1,8 +1,4 @@
-import type {
-  CameraIntrinsics,
-  Correspondence,
-  PoseEstimationResult,
-} from "../types";
+import type { Camera, Correspondence, PoseEstimationResult } from "../types";
 
 // Backend API DTO (DTO: Data Transfer Object)
 // DTO はデザインパターンの一種で、アプリケーションソフトウェアのサブシステム間でデータを転送するのに使う。
@@ -21,19 +17,30 @@ import type {
 //     変更への強さ(疎結合): 変更への強さ（疎結合）: データベースの設計や内部のEntityが変わっても、外部に公開しているDTOを分けることで、APIや画面側の予期せぬ破壊的変更を防げる。
 
 type SolvePnpRequestDto = {
-  camera_intrinsics: {
-    fx: number;
-    fy: number;
-    cx: number;
-    cy: number;
+  camera: {
+    intrinsics: {
+      fx: number;
+      fy: number;
+      cx: number;
+      cy: number;
+    };
+    image_size: {
+      width: number;
+      height: number;
+    };
+    distortion: {
+      k1: number;
+      k2: number;
+      p1: number;
+      p2: number;
+      k3: number;
+    };
   };
-
   correspondences: {
     image_point: {
       x: number;
       y: number;
     };
-
     object_point: {
       x: number;
       y: number;
@@ -70,18 +77,23 @@ type ErrorResponseDto = {
 //   fulfilled：成功して値が得られた
 //   rejected：失敗してエラーになった
 export async function solvePnp(
-  camera_intrinsics: CameraIntrinsics,
+  camera: Camera,
   correspondences: Correspondence[],
 ): Promise<PoseEstimationResult> {
   const request: SolvePnpRequestDto = {
-    camera_intrinsics,
-
+    camera: {
+      intrinsics: camera.intrinsics,
+      image_size: {
+        width: camera.imageSize.width,
+        height: camera.imageSize.height,
+      },
+      distortion: camera.distortion,
+    },
     correspondences: correspondences.map((correspondence) => ({
       image_point: {
         x: correspondence.imagePoint.x,
         y: correspondence.imagePoint.y,
       },
-
       object_point: {
         x: correspondence.objectPoint.x,
         y: correspondence.objectPoint.y,

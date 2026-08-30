@@ -3,7 +3,7 @@ use opencv::{
     core::{self, Mat, Point2d, Point3d, Vector},
     prelude::*,
 };
-use pose_core::{CameraIntrinsics, Correspondence, Pose, PoseEstimationResult, ReprojectionError};
+use pose_core::{Camera, Correspondence, Pose, PoseEstimationResult, ReprojectionError};
 
 #[derive(Debug)]
 pub enum PoseEstimationError {
@@ -18,7 +18,7 @@ impl From<opencv::Error> for PoseEstimationError {
 }
 
 pub fn solve_pnp(
-    camera_intrinsics: &CameraIntrinsics,
+    camera: &Camera,
     correspondences: &[Correspondence],
 ) -> Result<PoseEstimationResult, PoseEstimationError> {
     const MIN_CORRESPONDENCES: usize = 4;
@@ -45,14 +45,21 @@ pub fn solve_pnp(
     }
 
     let camera_matrix = Mat::from_slice_2d(&[
-        [camera_intrinsics.fx, 0.0, camera_intrinsics.cx],
-        [0.0, camera_intrinsics.fy, camera_intrinsics.cy],
+        [camera.intrinsics.fx, 0.0, camera.intrinsics.cx],
+        [0.0, camera.intrinsics.fy, camera.intrinsics.cy],
         [0.0, 0.0, 1.0],
     ])?;
 
     // まだ、CameraIntrinsicsに歪み係数を持たせていない
     // k1 = 0, k2 = 0, p1 = 0, p2 = 0, k3 = 0
-    let dist_coeffs = Mat::zeros(5, 1, core::CV_64F)?.to_mat()?;
+    // let dist_coeffs = Mat::zeros(5, 1, core::CV_64F)?.to_mat()?;
+    let dist_coeffs = Mat::from_slice_2d(&[
+        [camera.distortion.k1],
+        [camera.distortion.k2],
+        [camera.distortion.p1],
+        [camera.distortion.p2],
+        [camera.distortion.k3],
+    ])?;
 
     let mut rvec = Mat::default(); // Rodrigues rotation vector
     let mut tvec = Mat::default();
@@ -151,16 +158,29 @@ pub fn solve_pnp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pose_core::{Point2, Point3};
+    use pose_core::{CameraIntrinsics, DistortionCoefficients, ImageSize, Point2, Point3};
 
-    fn dummy_camera_intrinsics() -> CameraIntrinsics {
-        CameraIntrinsics {
+    fn dummy_camera() -> Camera {
+        Camera {
             // Intel RealSense D415 nominal FOV at 1280x720: H=69.4°, V=42.5°.
             // f = image_size / (2 * tan(FOV / 2)).
-            fx: 924.3,
-            fy: 925.1,
-            cx: 640.0,
-            cy: 360.0,
+            intrinsics: CameraIntrinsics {
+                fx: 924.3,
+                fy: 925.1,
+                cx: 640.0,
+                cy: 360.0,
+            },
+            image_size: ImageSize {
+                width: 1280,
+                height: 720,
+            },
+            distortion: DistortionCoefficients {
+                k1: 0.0,
+                k2: 0.0,
+                p1: 0.0,
+                p2: 0.0,
+                k3: 0.0,
+            },
         }
     }
 
@@ -178,7 +198,7 @@ mod tests {
 
     #[test]
     fn solve_pnp_rejects_too_few_correspondences() {
-        let camera_intrinsics = dummy_camera_intrinsics();
+        let camera = dummy_camera();
 
         let correspondences = vec![
             dummy_correspondence(),
@@ -186,7 +206,7 @@ mod tests {
             dummy_correspondence(),
         ];
 
-        let result = solve_pnp(&camera_intrinsics, &correspondences);
+        let result = solve_pnp(&camera, &correspondences);
 
         match result {
             Err(PoseEstimationError::NotEnoughCorrespondences { provided, required }) => {
@@ -243,12 +263,12 @@ mod tests {
     }
 
     // 3D点をカメラの画像平面に射影する関数
-    fn project_point(camera_intrinsics: &CameraIntrinsics, point: &Point3) -> Point2 {
+    fn project_point(camera: &Camera, point: &Point3) -> Point2 {
         // assert!(point.z > 0.0, "synthetic point must be in front of camera");
 
         Point2 {
-            x: camera_intrinsics.fx * point.x / point.z + camera_intrinsics.cx,
-            y: camera_intrinsics.fy * point.y / point.z + camera_intrinsics.cy,
+            x: camera.intrinsics.fx * point.x / point.z + camera.intrinsics.cx,
+            y: camera.intrinsics.fy * point.y / point.z + camera.intrinsics.cy,
         }
     }
 
@@ -283,7 +303,7 @@ mod tests {
 
     #[test]
     fn solve_pnp_recovers_known_pose() {
-        let camera_intrinsics = dummy_camera_intrinsics();
+        let camera = dummy_camera();
 
         // Ground-truth の rotation
         let roll = 10.0_f64.to_radians();
@@ -315,7 +335,7 @@ mod tests {
             .map(|object_point| {
                 let transformed_point =
                     transform_point(&expected_rotation, &expected_translation, &object_point);
-                let image_point = project_point(&camera_intrinsics, &transformed_point);
+                let image_point = project_point(&camera, &transformed_point);
                 Correspondence {
                     image_point,
                     object_point,
@@ -325,7 +345,7 @@ mod tests {
 
         // pnpのアルゴリズムによる、推定姿勢を取得
         let estimated_result =
-            solve_pnp(&camera_intrinsics, &correspondences).expect("solve_pnp should succeed");
+            solve_pnp(&camera, &correspondences).expect("solve_pnp should succeed");
         let estimated_pose = &estimated_result.pose;
 
         // rotation matrix の確認

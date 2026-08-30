@@ -22,6 +22,25 @@ export type CameraIntrinsics = {
   cy: number;
 };
 
+export type ImageSize = {
+  width: number;
+  height: number;
+};
+
+export type DistortionCoefficients = {
+  k1: number;
+  k2: number;
+  p1: number;
+  p2: number;
+  k3: number;
+};
+
+export type Camera = {
+  intrinsics: CameraIntrinsics;
+  imageSize: ImageSize;
+  distortion: DistortionCoefficients;
+};
+
 export type Pose = {
   rotationMatrix: [
     [number, number, number],
