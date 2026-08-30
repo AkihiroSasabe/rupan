@@ -26,6 +26,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .workspace {
@@ -37,14 +38,60 @@
   min-height: 0;
 }
 
-.correspondence-controls {
-  flex: 0 0 auto;
-  gap: 8px;
-  padding: 12px;
+.annotation-toolbar {
+  flex: 0 0 48px;
+
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+
+  gap: 12px;
+  min-width: 0;
+  padding: 0 12px 12px;
 }
 
+.camera-loader {
+  min-width: 0;
+
+  display: flex;
+  align-items: center;
+
+  gap: 8px;
+}
+
+.camera-loader > span {
+  overflow: hidden;
+
+  color: #4b5563;
+
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.correspondence-controls {
+  flex: 0 0 auto;
+
+  display: flex;
+
+  gap: 8px;
+}
+
+.annotation-results {
+  flex: 0 0 250px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+
+  gap: 12px;
+  min-height: 0;
+  padding: 0 12px 12px;
+}
+
+.correspondence-list,
 .pose-result {
-  margin: 12px;
+  min-width: 0;
+  min-height: 0;
   padding: 12px;
 
   border: 1px solid #d1d5db;
@@ -53,7 +100,77 @@
   background: white;
 }
 
+.correspondence-list {
+  display: flex;
+  flex-direction: column;
+
+  overflow: hidden;
+}
+
+.correspondence-list h3,
+.pose-result h3 {
+  margin: 0 0 10px;
+
+  font-size: 16px;
+}
+
+.correspondence-table-scroll {
+  flex: 1;
+  min-height: 0;
+
+  overflow: auto;
+}
+
+.correspondence-table {
+  width: 100%;
+
+  border-collapse: collapse;
+
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.correspondence-table th,
+.correspondence-table td {
+  padding: 7px 8px;
+
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.correspondence-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+
+  background: #f9fafb;
+}
+
+.correspondence-table th:first-child,
+.correspondence-table th:last-child,
+.correspondence-table td:last-child {
+  text-align: right;
+}
+
+.pose-result {
+  overflow: auto;
+}
+
+.pose-result h4 {
+  margin: 0 0 6px;
+
+  font-size: 13px;
+}
+
+.pose-values {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(150px, 1fr);
+
+  gap: 12px;
+}
+
 .pose-result pre {
+  margin: 0;
   padding: 8px;
 
   overflow-x: auto;
@@ -63,8 +180,22 @@
   font-family: monospace;
 }
 
+.reprojection-summary {
+  margin-top: 12px;
+}
+
+.reprojection-summary p + p {
+  margin-top: 4px;
+}
+
+.empty-result {
+  color: #6b7280;
+
+  font-size: 14px;
+}
+
 .pnp-error {
-  margin: 12px;
+  margin: 0;
   padding: 10px;
 
   border: 1px solid #ef4444;
@@ -73,6 +204,13 @@
   color: #b91c1c;
 
   background: #fef2f2;
+}
+
+@media (max-width: 700px) {
+  .annotation-results {
+    grid-template-columns: minmax(460px, 3fr) minmax(330px, 2fr);
+    overflow-x: auto;
+  }
 }
 
 .viewer-panel {

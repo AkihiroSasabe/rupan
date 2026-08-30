@@ -68,6 +68,7 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
     if (!container) {
       return;
     }
+    const measuredContainer = container;
     // 3D モデル、ライト、マーカーを配置する空間
     const scene = new THREE.Scene();
     // 背景色を濃紺系 (0x111827) にする。
@@ -331,8 +332,8 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
 
     // Window resize
     function handleResize() {
-      const newWidth = container.clientWidth;
-      const newHeight = container.clientHeight;
+      const newWidth = measuredContainer.clientWidth;
+      const newHeight = measuredContainer.clientHeight;
 
       if (newWidth === 0 || newHeight === 0) {
         return;

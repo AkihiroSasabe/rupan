@@ -4,6 +4,7 @@ import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
 import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
+import EstimatedPosePanel from "./EstimatedPosePanel";
 import { solvePnp } from "./api/pnp";
 import type {
   Point2,
@@ -48,6 +49,11 @@ function AnnotationPage() {
     };
 
     setCorrespondences((current) => [...current, correspondence]);
+
+    // 対応点が変わると、以前の対応点から計算したPnP結果は無効になる。
+    setPose(null);
+    setReprojectionError(null);
+    setPnpError(null);
 
     setImagePoint(null);
     setObjectPoint(null);
@@ -103,60 +109,37 @@ function AnnotationPage() {
           onPointChange={setObjectPoint}
         />
       </div>
-      <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
-      <div className="correspondence-controls">
-        <button
-          onClick={addCorrespondence}
-          disabled={!imagePoint || !objectPoint}
-        >
-          Add Correspondence
-        </button>
-        <button
-          onClick={handleSolvePnp}
-          disabled={!camera || correspondences.length < 4 || isSolving}
-        >
-          {isSolving ? "Solving..." : "Solve PnP"}
-        </button>
+      <div className="annotation-toolbar">
+        <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
+
+        <div className="correspondence-controls">
+          <button
+            onClick={addCorrespondence}
+            disabled={!imagePoint || !objectPoint}
+          >
+            Add Correspondence
+          </button>
+          <button
+            onClick={handleSolvePnp}
+            disabled={!camera || correspondences.length < 4 || isSolving}
+          >
+            {isSolving ? "Solving..." : "Solve PnP"}
+          </button>
+        </div>
       </div>
 
-      <CorrespondenceList correspondences={correspondences} />
-      {pnpError && <div className="pnp-error">PnP error: {pnpError}</div>}
-      {pose && (
-        <section className="pose-result">
-          <h3>Estimated Pose</h3>
-          <h4>Rotation Matrix</h4>
-          {/* prettier-ignore */}
-          <pre>
-            {pose.rotationMatrix
-              .map((row) => 
-                row.map((value) => value.toFixed(6))
-                  .join("  "))
-              .join("\n")}
-          </pre>
-          <h4>Translation</h4>
-          {/* prettier-ignore */}
-          <pre>
-            {pose.translation
-              .map((value) => value.toFixed(6))
-              .join("  ")
-            }
-          </pre>
-        </section>
-      )}
-      {reprojectionError && (
-        <div>
-          <h4>Reprojection Error</h4>
-          <p>Mean: {reprojectionError.meanPx.toFixed(3)} px</p>
-          <p>RMSE: {reprojectionError.rmsePx.toFixed(3)} px</p>
-          <ol>
-            {reprojectionError.perPointPx.map((error, index) => (
-              <li key={index}>
-                #{index + 1}: {error.toFixed(3)} px
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      <div className="annotation-results">
+        <CorrespondenceList
+          correspondences={correspondences}
+          perPointErrors={reprojectionError?.perPointPx ?? null}
+        />
+        <EstimatedPosePanel
+          pose={pose}
+          reprojectionError={reprojectionError}
+          pnpError={pnpError}
+          isSolving={isSolving}
+        />
+      </div>
     </main>
   );
 }
