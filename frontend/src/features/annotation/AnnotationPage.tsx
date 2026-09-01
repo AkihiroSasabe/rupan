@@ -99,6 +99,8 @@ function AnnotationPage() {
         <ImageViewer
           point={imagePoint}
           correspondences={correspondences}
+          camera={camera}
+          pose={pose}
           onPointChange={setImagePoint}
           onImageChange={() => setImagePoint(null)}
         />

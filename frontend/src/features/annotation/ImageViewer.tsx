@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChangeEvent, MouseEvent } from "react";
+import CadOverlay from "./CadOverlay";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
 // useEffect: 外部リソースの後始末などを、状態変化に合わせて実行する仕組み
 // ChangeEvent: TypeScript 用の「ファイル入力欄の値が変わったイベント」という型情報
@@ -9,10 +10,12 @@ type ImageInfo = {
   height: number;
 };
 
-import type { Correspondence, Point2 } from "./types";
+import type { Camera, Correspondence, Point2, Pose } from "./types";
 type ImageViewerProps = {
   point: Point2 | null;
   correspondences: Correspondence[];
+  camera: Camera | null;
+  pose: Pose | null;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
   onImageChange: () => void; // 新しい画像を選択したら、
 };
@@ -20,6 +23,8 @@ type ImageViewerProps = {
 function ImageViewer({
   point,
   correspondences,
+  camera,
+  pose,
   onPointChange,
   onImageChange,
 }: ImageViewerProps) {
@@ -28,6 +33,7 @@ function ImageViewer({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
+  const [overlayOpacity, setOverlayOpacity] = useState(0.5);
 
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
@@ -37,8 +43,9 @@ function ImageViewer({
         .target // 変更された <input> 要素
 
         .files // 選択ファイルのリスト
-      // ?. は、optional chaining。files が存在しない場合に例外を出さず undefined にする
-      ?.[0]; // 先頭の1ファイル
+      ?.[0];
+    // ?. は、optional chaining。files が存在しない場合に例外を出さず undefined にする
+    // 先頭の1ファイル
 
     // ファイルが取得できなければ何もしない。キャンセル操作などへの防御。
     if (!file) {
@@ -109,6 +116,22 @@ function ImageViewer({
               x={point.x.toFixed(1)}, y={point.y.toFixed(1)}
             </span>
           )}
+          {pose && (
+            <label className="overlay-opacity">
+              Overlay
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={overlayOpacity}
+                onChange={(event) => {
+                  setOverlayOpacity(Number(event.target.value));
+                }}
+              />
+              {overlayOpacity.toFixed(2)}
+            </label>
+          )}
         </div>
 
         {fileName && <p className="image-file-name">{fileName}</p>}
@@ -122,51 +145,63 @@ function ImageViewer({
       <div className="viewer-content">
         {imageUrl ? (
           <div className="image-container">
-            <img
-              className="image-viewer-image"
-              src={imageUrl}
-              alt={fileName ?? "Selected image"}
-              onClick={handleImageClick}
-              onLoad={(event) => {
-                const image = event.currentTarget;
+            <div className="image-stage">
+              <img
+                className="image-viewer-image"
+                src={imageUrl}
+                alt={fileName ?? "Selected image"}
+                onClick={handleImageClick}
+                onLoad={(event) => {
+                  const image = event.currentTarget;
 
-                setImageInfo({
-                  width: image.naturalWidth,
-                  height: image.naturalHeight,
-                });
-              }}
-            />
-
-            {imageInfo &&
-              correspondences.map((correspondence, index) => {
-                // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
-                // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
-                // map(...) => {return ***} がセットの構文
-                const p = correspondence.imagePoint;
-                // return の中では、対応点ごとに1つの div を作っている。
-                return (
-                  <div
-                    key={index}
-                    className="image-correspondence-marker"
-                    style={{
-                      left: `${(p.x / imageInfo.width) * 100}%`,
-                      top: `${(p.y / imageInfo.height) * 100}%`,
-                    }}
-                  >
-                    {index + 1}
-                  </div>
-                );
-              })}
-
-            {point && imageInfo && (
-              <div
-                className="image-point-marker"
-                style={{
-                  left: `${(point.x / imageInfo.width) * 100}%`,
-                  top: `${(point.y / imageInfo.height) * 100}%`,
+                  setImageInfo({
+                    width: image.naturalWidth,
+                    height: image.naturalHeight,
+                  });
                 }}
-              ></div>
-            )}
+              />
+
+              {camera && pose && imageInfo && (
+                <CadOverlay
+                  camera={camera}
+                  pose={pose}
+                  imageWidth={imageInfo.width}
+                  imageHeight={imageInfo.height}
+                  opacity={overlayOpacity}
+                />
+              )}
+
+              {imageInfo &&
+                correspondences.map((correspondence, index) => {
+                  // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
+                  // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
+                  // map(...) => {return ***} がセットの構文
+                  const p = correspondence.imagePoint;
+                  // return の中では、対応点ごとに1つの div を作っている。
+                  return (
+                    <div
+                      key={index}
+                      className="image-correspondence-marker"
+                      style={{
+                        left: `${(p.x / imageInfo.width) * 100}%`,
+                        top: `${(p.y / imageInfo.height) * 100}%`,
+                      }}
+                    >
+                      {index + 1}
+                    </div>
+                  );
+                })}
+
+              {point && imageInfo && (
+                <div
+                  className="image-point-marker"
+                  style={{
+                    left: `${(point.x / imageInfo.width) * 100}%`,
+                    top: `${(point.y / imageInfo.height) * 100}%`,
+                  }}
+                ></div>
+              )}
+            </div>
           </div>
         ) : (
           <p>No image selected</p>
