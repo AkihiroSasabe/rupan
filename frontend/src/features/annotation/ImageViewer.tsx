@@ -104,12 +104,9 @@ function ImageViewer({
 
           {imageInfo && (
             <span className="image-info">
-              {imageInfo.width}
-              {" × "}
-              {imageInfo.height}
+              width={imageInfo.width}, height={imageInfo.height}
             </span>
           )}
-
           {point && (
             <span className="image-point-info">
               {" "}

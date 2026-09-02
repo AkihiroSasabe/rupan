@@ -255,6 +255,10 @@
   font-size: 12px;
 }
 
+.overlay-opacity {
+  margin-left: 12px;
+}
+
 .image-file-name {
   overflow: hidden;
 
