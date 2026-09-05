@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Three.js本体。3D空間、カメラ、光、形状などを作る機能
 // "import * as THREE" は Three.js由来の機能だと分かりやすくする書き方
@@ -26,6 +26,12 @@ type CadViewerProps = {
   onPointChange: (point: Point3) => void;
 };
 
+type CadBounds = {
+  min: Point3;
+  max: Point3;
+  size: Point3;
+};
+
 function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
   //
@@ -43,6 +49,9 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
 
   // markerの大きさ調整用
   const modelSizeRef = useRef<number>(1);
+
+  // CADモデル全体の座標範囲をヘッダーへ表示するための状態
+  const [cadBounds, setCadBounds] = useState<CadBounds | null>(null);
 
   /*
    * Three.js sceneの初期化。
@@ -194,6 +203,13 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
 
         // 各軸方向の長さ (幅, 高さ, 奥行き)
         const size = box.getSize(new THREE.Vector3());
+
+        // Box3で求めた座標範囲をReact側へ保存し、ヘッダーに表示する
+        setCadBounds({
+          min: { x: box.min.x, y: box.min.y, z: box.min.z },
+          max: { x: box.max.x, y: box.max.y, z: box.max.z },
+          size: { x: size.x, y: size.y, z: size.z },
+        });
 
         // モデルの縦・横・奥行きで最大の辺
         const maxSize = Math.max(size.x, size.y, size.z);
@@ -382,6 +398,7 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
       modelRef.current = null;
       markerGroupRef.current = null;
       currentMarkerRef.current = null;
+      setCadBounds(null);
 
       if (container.contains(renderer.domElement)) {
         // Three.jsが作成したCanvas要素をReactのdivから取り除く
@@ -486,6 +503,15 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
       <div className="viewer-header">
         <div>
           <h2>CAD</h2>
+
+          {cadBounds &&
+            // prettier-ignore
+            <span className="image-point-info">
+              {" "}
+              min: ({cadBounds.min.x.toFixed(4)}, {cadBounds.min.y.toFixed(4)}, {cadBounds.min.z.toFixed(4)}){" "}
+              max: ({cadBounds.max.x.toFixed(4)}, {cadBounds.max.y.toFixed(4)}, {cadBounds.max.z.toFixed(4)}){" "}
+              size: ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)}, {cadBounds.size.z.toFixed(4)}){" "}
+            </span>}
 
           {point && (
             <span className="image-point-info">
