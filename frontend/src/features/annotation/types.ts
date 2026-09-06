@@ -41,6 +41,34 @@ export type Camera = {
   distortion: DistortionCoefficients;
 };
 
+type CameraJson = {
+  intrinsics: CameraIntrinsics;
+  image_size: ImageSize;
+  distortion: DistortionCoefficients;
+};
+
+export function cameraFromJson(data: CameraJson): Camera {
+  return {
+    intrinsics: {
+      fx: data.intrinsics.fx,
+      fy: data.intrinsics.fy,
+      cx: data.intrinsics.cx,
+      cy: data.intrinsics.cy,
+    },
+    imageSize: {
+      width: data.image_size.width,
+      height: data.image_size.height,
+    },
+    distortion: {
+      k1: data.distortion.k1,
+      k2: data.distortion.k2,
+      p1: data.distortion.p1,
+      p2: data.distortion.p2,
+      k3: data.distortion.k3,
+    },
+  };
+}
+
 export type Pose = {
   rotationMatrix: [
     [number, number, number],

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
@@ -6,6 +6,7 @@ import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
 import EstimatedPosePanel from "./EstimatedPosePanel";
 import { solvePnp } from "./api/pnp";
+import { cameraFromJson } from "./types";
 import type {
   Point2,
   Point3,
@@ -36,6 +37,39 @@ function AnnotationPage() {
   const [pnpError, setPnpError] = useState<string | null>(null);
   const [isSolving, setIsSolving] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
+
+  useEffect(() => {
+    // 別画面への切替で削除されると false になり、読み込み後のカメラ更新を防ぐ。
+    let isEffectActive = true;
+
+    async function loadInitialCamera() {
+      try {
+        // 画面の初回表示時だけ、public 配下の既定カメラパラメータを読み込む。
+        const response = await fetch("/bop/itodd/val/000001/camera.json");
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load camera calibration: ${response.status}`,
+          );
+        }
+
+        const data = await response.json();
+        const loadedCamera = cameraFromJson(data);
+
+        if (isEffectActive) {
+          setCamera(loadedCamera);
+        }
+      } catch (error) {
+        console.error("Failed to load initial camera calibration:", error);
+      }
+    }
+
+    void loadInitialCamera();
+
+    // useEffect の return は、コンポーネント削除時や次回実行前に呼ばれる後片付け。
+    return () => {
+      isEffectActive = false;
+    };
+  }, []);
 
   // 画像と物体の両方の点が選ばれているときだけ対応点を追加する関数
   function addCorrespondence() {

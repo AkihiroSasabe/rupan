@@ -1,5 +1,5 @@
 import type { ChangeEvent } from "react";
-import type { Camera } from "./types";
+import { cameraFromJson, type Camera } from "./types";
 
 type CameraLoaderProps = {
   camera: Camera | null;
@@ -17,28 +17,7 @@ function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
 
       // TypeScriptによるruntime validationは、まだしていないことに注意。
       const data = JSON.parse(text);
-      const loadedCamera: Camera = {
-        intrinsics: {
-          fx: data.intrinsics.fx,
-          fy: data.intrinsics.fy,
-          cx: data.intrinsics.cx,
-          cy: data.intrinsics.cy,
-        },
-
-        imageSize: {
-          width: data.image_size.width,
-
-          height: data.image_size.height,
-        },
-
-        distortion: {
-          k1: data.distortion.k1,
-          k2: data.distortion.k2,
-          p1: data.distortion.p1,
-          p2: data.distortion.p2,
-          k3: data.distortion.k3,
-        },
-      };
+      const loadedCamera = cameraFromJson(data);
 
       onCameraChange(loadedCamera);
     } catch (error) {
