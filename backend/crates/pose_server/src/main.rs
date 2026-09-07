@@ -87,6 +87,16 @@ impl IntoResponse for ApiError {
                 (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
             }
 
+            // 全候補がカメラ背面にある場合は、物理的に使えない姿勢として扱う。
+            ApiError::PoseEstimation(PoseEstimationError::NoForwardFacingSolution) => {
+                let body = ErrorResponse {
+                    error: "no physically valid pose: every PnP candidate has at least one correspondence behind the camera"
+                        .to_string(),
+                };
+
+                (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
+            }
+
             // OpenCV内部エラー
             ApiError::PoseEstimation(PoseEstimationError::OpenCv(error)) => {
                 // OpenCV内部エラーの詳細は、サーバー側へ出力 (Frontendには詳細を晒さない)

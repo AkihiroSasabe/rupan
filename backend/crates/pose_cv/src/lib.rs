@@ -8,6 +8,7 @@ use pose_core::{Camera, Correspondence, Pose, PoseEstimationResult, Reprojection
 #[derive(Debug)]
 pub enum PoseEstimationError {
     NotEnoughCorrespondences { provided: usize, required: usize },
+    NoForwardFacingSolution,
     OpenCv(opencv::Error),
     EstimationFailed,
 }
@@ -15,6 +16,125 @@ impl From<opencv::Error> for PoseEstimationError {
     fn from(error: opencv::Error) -> Self {
         Self::OpenCv(error)
     }
+}
+
+struct PnPCandidate {
+    rvec: Mat,
+    tvec: Mat,
+    reprojection_error: ReprojectionError,
+}
+
+// 全対応点がカメラ前方にあるかを確認する関数。一点でも後方にある場合は false を返す。
+fn check_all_points_are_in_front_of_camera(
+    object_points: &Vector<Point3d>,
+    rvec: &Mat,
+    tvec: &Mat,
+) -> Result<bool, PoseEstimationError> {
+    let mut rotation_matrix = Mat::default();
+    calib3d::rodrigues(rvec, &mut rotation_matrix, &mut core::no_array())?;
+    let rotation_z = [
+        *rotation_matrix.at_2d::<f64>(2, 0)?,
+        *rotation_matrix.at_2d::<f64>(2, 1)?,
+        *rotation_matrix.at_2d::<f64>(2, 2)?,
+    ];
+    let translation_z = *tvec.at_2d::<f64>(2, 0)?;
+
+    for point in object_points.as_ref() {
+        let depth = rotation_z[0] * point.x
+            + rotation_z[1] * point.y
+            + rotation_z[2] * point.z
+            + translation_z;
+
+        // OpenCV座標系では、正のZがカメラ前方を表す。
+        if depth <= 0.0 {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
+}
+
+fn calculate_reprojection_error(
+    object_points: &Vector<Point3d>,
+    image_points: &Vector<Point2d>,
+    camera_matrix: &Mat,
+    dist_coeffs: &Mat,
+    rvec: &Mat,
+    tvec: &Mat,
+) -> Result<ReprojectionError, PoseEstimationError> {
+    // PnPの推定姿勢で3D点を再投影
+    let mut projected_points = Vector::<Point2d>::new();
+    calib3d::project_points_def(
+        object_points,
+        rvec,
+        tvec,
+        camera_matrix,
+        dist_coeffs,
+        &mut projected_points,
+    )?;
+
+    // 各点の再投影誤差 (pixel単位) を計算
+    let mut per_point_errors = Vec::with_capacity(image_points.len());
+    for index in 0..image_points.len() {
+        let observed = image_points.get(index)?;
+        let projected = projected_points.get(index)?;
+        let dx = observed.x - projected.x;
+        let dy = observed.y - projected.y;
+        per_point_errors.push((dx * dx + dy * dy).sqrt());
+    }
+
+    let mean_px = per_point_errors.iter().sum::<f64>() / per_point_errors.len() as f64;
+    // RMSEは大きな外れ値にMeanより敏感なので、PnPの品質を見る値として便利
+    let rmse_px = (per_point_errors
+        .iter()
+        .map(|error| error * error)
+        .sum::<f64>()
+        / per_point_errors.len() as f64)
+        .sqrt();
+
+    Ok(ReprojectionError {
+        mean_px,
+        rmse_px,
+        per_point_px: per_point_errors,
+    })
+}
+
+fn pose_from_candidate(
+    candidate: PnPCandidate,
+) -> Result<PoseEstimationResult, PoseEstimationError> {
+    let mut rotation_matrix = Mat::default();
+    calib3d::rodrigues(&candidate.rvec, &mut rotation_matrix, &mut core::no_array())?;
+
+    let pose = Pose {
+        // OpenCV MatからRust配列へ変換
+        rotation_matrix: [
+            [
+                *rotation_matrix.at_2d::<f64>(0, 0)?,
+                *rotation_matrix.at_2d::<f64>(0, 1)?,
+                *rotation_matrix.at_2d::<f64>(0, 2)?,
+            ],
+            [
+                *rotation_matrix.at_2d::<f64>(1, 0)?,
+                *rotation_matrix.at_2d::<f64>(1, 1)?,
+                *rotation_matrix.at_2d::<f64>(1, 2)?,
+            ],
+            [
+                *rotation_matrix.at_2d::<f64>(2, 0)?,
+                *rotation_matrix.at_2d::<f64>(2, 1)?,
+                *rotation_matrix.at_2d::<f64>(2, 2)?,
+            ],
+        ],
+        translation: [
+            *candidate.tvec.at_2d::<f64>(0, 0)?,
+            *candidate.tvec.at_2d::<f64>(1, 0)?,
+            *candidate.tvec.at_2d::<f64>(2, 0)?,
+        ],
+    };
+
+    Ok(PoseEstimationResult {
+        pose,
+        reprojection_error: candidate.reprojection_error,
+    })
 }
 
 pub fn solve_pnp(
@@ -61,98 +181,119 @@ pub fn solve_pnp(
         [camera.distortion.k3],
     ])?;
 
-    let mut rvec = Mat::default(); // Rodrigues rotation vector
-    let mut tvec = Mat::default();
+    /*
+     * OpenCVのPnP関連APIとsolver flagの役割:
+     *
+     * - solve_pnp
+     *   指定したsolver flagで一度だけ姿勢を求める基本API。
+     *   外れ値の除外も、複数候補の取得も行わない。
+     *
+     * - solve_pnp_ransac
+     *   対応点の一部を繰り返し抽出してsolve_pnpを実行し、
+     *   再投影誤差が小さい内点の多い姿勢を選ぶAPI。
+     *   誤対応に強い一方、このアプリのように6点程度しかない場合は、
+     *   少数の対応点だけで誤った姿勢を採用する可能性がある。
+     *
+     * - solve_pnp_generic
+     *   solverが返し得る全姿勢候補をrvecs/tvecsへ返すAPI。
+     *   背面解を除外するには、候補を個別に確認できるこのAPIを使う。
+     *
+     * - solve_pnp_refine_vvs_def
+     *   既存のrvec/tvecを初期値として、全対応点の再投影誤差を
+     *   VVS（仮想視覚サーボ）で小さくする精密化API。
+     *   単独で姿勢を求めるAPIではないため、前方解の選択後に使う。
+     *   _defはOpenCV既定の反復回数・収束条件を使う版を表す。
+     *
+     * solver flag:
+     *
+     * - SOLVEPNP_ITERATIVE
+     *   Levenberg-Marquardtで再投影誤差を反復最小化する。
+     *   非共面点では初期解に最低6点必要で、局所解へ収束することがある。
+     *
+     * - SOLVEPNP_EPNP
+     *   高速な代数的PnP solver。一般に初期姿勢を作る用途に向く。
+     *
+     * - SOLVEPNP_SQPNP
+     *   少数点でも使える、再投影誤差に対して大域的最適解を求めるsolver。
+     *   ただし誤対応や背面解を物理的に排除するものではないため、
+     *   この後で全対応点のZc > 0を必ず検証する。
+     *
+     * このアプリでは、対応点数が6点程度で誤対応は利用者が確認する前提なので、
+     * SQPnPで候補を作成し、前方解だけをVVSで精密化する。
+     */
+    let mut rvecs = Vector::<Mat>::new();
+    let mut tvecs = Vector::<Mat>::new();
+    let mut reprojection_errors = Mat::default();
+    let no_array = core::no_array();
 
-    let success = calib3d::solve_pnp(
+    let solution_count = calib3d::solve_pnp_generic(
         &object_points,
         &image_points,
         &camera_matrix,
         &dist_coeffs,
-        &mut rvec,
-        &mut tvec,
+        &mut rvecs,
+        &mut tvecs,
         false,
-        calib3d::SOLVEPNP_ITERATIVE,
+        calib3d::SolvePnPMethod::SOLVEPNP_SQPNP,
+        &no_array,
+        &no_array,
+        &mut reprojection_errors,
     )?;
 
-    if !success {
+    if solution_count == 0 {
+        // 解が一つも得られなかった場合は、姿勢推定失敗として扱う。
         return Err(PoseEstimationError::EstimationFailed);
     }
 
-    let mut rotation_matrix = Mat::default();
-    calib3d::rodrigues(&rvec, &mut rotation_matrix, &mut core::no_array())?;
+    let mut best_candidate: Option<PnPCandidate> = None;
+    for index in 0..rvecs.len() {
+        let mut rvec = rvecs.get(index)?;
+        let mut tvec = tvecs.get(index)?;
 
-    // OpenCV MatからRust配列へ変換
-    let rotation = [
-        [
-            *rotation_matrix.at_2d::<f64>(0, 0)?,
-            *rotation_matrix.at_2d::<f64>(0, 1)?,
-            *rotation_matrix.at_2d::<f64>(0, 2)?,
-        ],
-        [
-            *rotation_matrix.at_2d::<f64>(1, 0)?,
-            *rotation_matrix.at_2d::<f64>(1, 1)?,
-            *rotation_matrix.at_2d::<f64>(1, 2)?,
-        ],
-        [
-            *rotation_matrix.at_2d::<f64>(2, 0)?,
-            *rotation_matrix.at_2d::<f64>(2, 1)?,
-            *rotation_matrix.at_2d::<f64>(2, 2)?,
-        ],
-    ];
+        if !check_all_points_are_in_front_of_camera(&object_points, &rvec, &tvec)? {
+            continue;
+        }
 
-    let translation = [
-        *tvec.at_2d::<f64>(0, 0)?,
-        *tvec.at_2d::<f64>(1, 0)?,
-        *tvec.at_2d::<f64>(2, 0)?,
-    ];
+        // SQPnPの前方解を初期値として、全対応点で姿勢を精密化する。
+        calib3d::solve_pnp_refine_vvs_def(
+            &object_points,
+            &image_points,
+            &camera_matrix,
+            &dist_coeffs,
+            &mut rvec,
+            &mut tvec,
+        )?;
 
-    // PnPの推定姿勢で3D点を再投影
-    let mut projected_points = Vector::<Point2d>::new();
-    calib3d::project_points_def(
-        &object_points,
-        &rvec,
-        &tvec,
-        &camera_matrix,
-        &dist_coeffs,
-        &mut projected_points,
-    )?;
+        if !check_all_points_are_in_front_of_camera(&object_points, &rvec, &tvec)? {
+            continue;
+        }
 
-    // 各点の再投影誤差 (pixel単位) を計算
-    let mut per_point_errors = Vec::with_capacity(correspondences.len());
-    for i in 0..correspondences.len() {
-        let observed = image_points.get(i)?;
-        let projected = projected_points.get(i)?;
-        let dx = observed.x - projected.x;
-        let dy = observed.y - projected.y;
-        let error = (dx * dx + dy * dy).sqrt();
-        per_point_errors.push(error);
+        let reprojection_error = calculate_reprojection_error(
+            &object_points,
+            &image_points,
+            &camera_matrix,
+            &dist_coeffs,
+            &rvec,
+            &tvec,
+        )?;
+        let candidate = PnPCandidate {
+            rvec,
+            tvec,
+            reprojection_error,
+        };
+
+        // 再投影誤差がより小さい場合は推定姿勢に更新
+        if best_candidate.as_ref().is_none_or(|best| {
+            candidate.reprojection_error.rmse_px < best.reprojection_error.rmse_px
+        }) {
+            best_candidate = Some(candidate);
+        }
     }
 
-    let mean_error = per_point_errors.iter().sum::<f64>() / per_point_errors.len() as f64;
-    // RMSEは大きな外れ値にMeanより敏感なので、PnPの品質を見る値として便利
-    let mean_squared_error = per_point_errors
-        .iter()
-        .map(|error| error * error)
-        .sum::<f64>()
-        / per_point_errors.len() as f64;
-    let rmse = mean_squared_error.sqrt();
-
-    let pose = Pose {
-        rotation_matrix: rotation,
-        translation: translation,
-    };
-
-    let reprojection_error = ReprojectionError {
-        mean_px: mean_error,
-        rmse_px: rmse,
-        per_point_px: per_point_errors,
-    };
-
-    return Ok(PoseEstimationResult {
-        pose,
-        reprojection_error,
-    });
+    match best_candidate {
+        Some(candidate) => pose_from_candidate(candidate),
+        None => Err(PoseEstimationError::NoForwardFacingSolution),
+    }
 }
 
 #[cfg(test)]
@@ -321,7 +462,7 @@ mod tests {
         let z_size = 0.050;
         let mut object_points = vec![];
         for mask in 0..1 << 3 {
-            for i in 0..3 {
+            for _ in 0..3 {
                 let x = if mask & 1 << 0 != 0 { x_size } else { -x_size } / 2.0;
                 let y = if mask & 1 << 1 != 0 { y_size } else { -y_size } / 2.0;
                 let z = if mask & 1 << 2 != 0 { z_size } else { -z_size } / 2.0;
@@ -379,5 +520,100 @@ mod tests {
             estimated_result.reprojection_error.per_point_px.len(),
             correspondences.len()
         );
+    }
+
+    #[test]
+    fn solve_pnp_selects_a_front_facing_solution_for_itodd_correspondences() {
+        let camera = Camera {
+            intrinsics: CameraIntrinsics {
+                fx: 2989.76,
+                fy: 3001.13,
+                cx: 632.842,
+                cy: 489.313,
+            },
+            image_size: ImageSize {
+                width: 1280,
+                height: 960,
+            },
+            distortion: DistortionCoefficients {
+                k1: 0.0,
+                k2: 0.0,
+                p1: 0.0,
+                p2: 0.0,
+                k3: 0.0,
+            },
+        };
+        let correspondences = vec![
+            Correspondence {
+                image_point: Point2 { x: 423.0, y: 378.0 },
+                object_point: Point3 {
+                    x: -7.2100,
+                    y: -0.0689,
+                    z: 24.9189,
+                },
+            },
+            Correspondence {
+                image_point: Point2 { x: 443.0, y: 434.0 },
+                object_point: Point3 {
+                    x: 7.0599,
+                    y: 0.0,
+                    z: 24.7079,
+                },
+            },
+            Correspondence {
+                image_point: Point2 { x: 561.0, y: 329.0 },
+                object_point: Point3 {
+                    x: -7.2211,
+                    y: 9.9748,
+                    z: -9.9748,
+                },
+            },
+            Correspondence {
+                image_point: Point2 { x: 540.0, y: 400.0 },
+                object_point: Point3 {
+                    x: 7.3116,
+                    y: 0.0,
+                    z: 0.0112,
+                },
+            },
+            Correspondence {
+                image_point: Point2 { x: 617.0, y: 308.0 },
+                object_point: Point3 {
+                    x: -7.4629,
+                    y: 9.8871,
+                    z: -24.5220,
+                },
+            },
+            Correspondence {
+                image_point: Point2 { x: 638.0, y: 363.0 },
+                object_point: Point3 {
+                    x: 7.4921,
+                    y: 9.8579,
+                    z: -24.8401,
+                },
+            },
+        ];
+
+        let result = solve_pnp(&camera, &correspondences)
+            .expect("the correspondence set should have a front-facing solution");
+
+        assert!(
+            result.reprojection_error.rmse_px < 3.0,
+            "expected a low reprojection error, got {} px",
+            result.reprojection_error.rmse_px
+        );
+
+        for correspondence in correspondences {
+            let point = transform_point(
+                &result.pose.rotation_matrix,
+                &result.pose.translation,
+                &correspondence.object_point,
+            );
+            assert!(
+                point.z > 0.0,
+                "expected a front-facing point, got z={}",
+                point.z
+            );
+        }
     }
 }
