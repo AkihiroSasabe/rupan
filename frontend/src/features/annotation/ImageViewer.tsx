@@ -35,6 +35,12 @@ function ImageViewer({
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
 
+  useEffect(() => {
+    // 画面の初回表示時だけ、public 配下の既定画像を表示する。
+    setImageUrl("/bop/itodd/val/000001/gray_png/000347.png");
+    setFileName("000347.png");
+  }, []);
+
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
