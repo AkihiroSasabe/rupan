@@ -34,6 +34,8 @@ function ImageViewer({
   const [fileName, setFileName] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
+  const [showOverlayAxes, setShowOverlayAxes] = useState(true);
+  const [showOverlayAxisLines, setShowOverlayAxisLines] = useState(false);
 
   useEffect(() => {
     // 画面の初回表示時だけ、public 配下の既定画像を表示する。
@@ -120,20 +122,42 @@ function ImageViewer({
             </span>
           )}
           {pose && (
-            <label className="overlay-opacity">
-              Overlay
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={overlayOpacity}
-                onChange={(event) => {
-                  setOverlayOpacity(Number(event.target.value));
-                }}
-              />
-              {overlayOpacity.toFixed(2)}
-            </label>
+            <>
+              <label className="overlay-opacity">
+                Overlay
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={overlayOpacity}
+                  onChange={(event) => {
+                    setOverlayOpacity(Number(event.target.value));
+                  }}
+                />
+                {overlayOpacity.toFixed(2)}
+              </label>
+              <label className="overlay-axes-toggle">
+                <input
+                  type="checkbox"
+                  checked={showOverlayAxes}
+                  onChange={(event) => {
+                    setShowOverlayAxes(event.target.checked);
+                  }}
+                />
+                Coordinate Frame
+              </label>
+              <label className="overlay-axes-toggle">
+                <input
+                  type="checkbox"
+                  checked={showOverlayAxisLines}
+                  onChange={(event) => {
+                    setShowOverlayAxisLines(event.target.checked);
+                  }}
+                />
+                Lines
+              </label>
+            </>
           )}
         </div>
 
@@ -171,6 +195,8 @@ function ImageViewer({
                   imageWidth={imageInfo.width}
                   imageHeight={imageInfo.height}
                   opacity={overlayOpacity}
+                  showAxes={showOverlayAxes}
+                  showAxisLines={showOverlayAxisLines}
                 />
               )}
 

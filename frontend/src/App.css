@@ -259,6 +259,14 @@
   margin-left: 12px;
 }
 
+.overlay-axes-toggle {
+  margin-left: 12px;
+}
+
+.overlay-axes-toggle input {
+  margin-right: 4px;
+}
+
 .image-file-name {
   overflow: hidden;
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 import type { Camera, Pose } from "./types";
 
 type CadOverlayProps = {
@@ -9,6 +10,8 @@ type CadOverlayProps = {
   imageWidth: number;
   imageHeight: number;
   opacity: number;
+  showAxes: boolean;
+  showAxisLines: boolean;
 };
 
 function CadOverlay({
@@ -17,11 +20,31 @@ function CadOverlay({
   imageWidth,
   imageHeight,
   opacity,
+  showAxes,
+  showAxisLines,
 }: CadOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const poseRootRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const materialsRef = useRef<THREE.Material[]>([]);
+  const axesHelperRef = useRef<THREE.AxesHelper | null>(null);
+  const coordinateFrameRef = useRef<THREE.Mesh | null>(null);
+  const showAxesRef = useRef(showAxes);
+  const showAxisLinesRef = useRef(showAxisLines);
+
+  // 非同期読込が完了する前に切り替えられても、最新の表示状態を使う。
+  useEffect(() => {
+    showAxesRef.current = showAxes;
+    showAxisLinesRef.current = showAxisLines;
+
+    if (axesHelperRef.current) {
+      axesHelperRef.current.visible = showAxisLines;
+    }
+
+    if (coordinateFrameRef.current) {
+      coordinateFrameRef.current.visible = showAxes;
+    }
+  }, [showAxes, showAxisLines]);
 
   // (1) Three.js sceneの初期化
   useEffect(() => {
@@ -68,6 +91,7 @@ function CadOverlay({
     poseRootRef.current = poseRoot;
     // Load the same CAD model
     const loader = new GLTFLoader();
+    const coordinateFrameLoader = new PLYLoader();
     loader.load(
       "/models/sample.glb",
 
@@ -110,7 +134,65 @@ function CadOverlay({
             : overlayMaterials[0];
         });
 
+        // CadViewerと同じく、CADの最大辺の半分を座標軸の長さにする。
+        const box = new THREE.Box3().setFromObject(model);
+        const size = box.getSize(new THREE.Vector3());
+        const maxSize = Math.max(size.x, size.y, size.z);
+        const axes = new THREE.AxesHelper(maxSize * 0.5);
+        // AxesHelperの途中だけ明るくなる補間色を使わず、軸全体を原色にする。
+        axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
+        axes.visible = showAxisLinesRef.current;
+
+        // 軸とCADは同じobject座標系に置き、poseRootでPnP姿勢をまとめて適用する。
         poseRoot.add(model);
+        poseRoot.add(axes);
+        axesHelperRef.current = axes;
+
+        // Open3Dで作成したCoordinate Frameメッシュは、元のsize=1をCAD viewerと
+        // 同じ軸長（CAD最大辺の半分）へ拡大して配置する。
+        coordinateFrameLoader.load(
+          "/models/open3d_coordinate_frame.ply",
+          (geometry) => {
+            // Open3DのPLYは位置をFloat64（double）で保存する。
+            // WebGLはFloat64の頂点属性を描画できないため、Float32へ変換する。
+            const position = geometry.getAttribute("position");
+            if (position) {
+              geometry.setAttribute(
+                "position",
+                new THREE.Float32BufferAttribute(
+                  new Float32Array(position.array),
+                  position.itemSize,
+                ),
+              );
+            }
+
+            // Open3D由来のFloat64法線も使わず、Float32の位置から再計算する。
+            geometry.deleteAttribute("normal");
+            geometry.computeVertexNormals();
+
+            const material = new THREE.MeshStandardMaterial({
+              vertexColors: geometry.hasAttribute("color"),
+              roughness: 0.65,
+              metalness: 0,
+              // CAD overlayの後に描画し、CADに隠れないようにする。
+              transparent: true,
+              depthWrite: false,
+              depthTest: false,
+            });
+            const coordinateFrame = new THREE.Mesh(geometry, material);
+            coordinateFrame.scale.setScalar(maxSize * 0.5);
+            coordinateFrame.visible = showAxesRef.current;
+            // CAD（renderOrder=0）より後に描画する。
+            coordinateFrame.renderOrder = 1;
+
+            poseRoot.add(coordinateFrame);
+            coordinateFrameRef.current = coordinateFrame;
+          },
+          undefined,
+          (error) => {
+            console.error("Failed to load Open3D coordinate frame:", error);
+          },
+        );
       },
 
       undefined,
@@ -160,6 +242,30 @@ function CadOverlay({
       });
 
       materialsRef.current = [];
+
+      const axesHelper = axesHelperRef.current;
+      if (axesHelper) {
+        axesHelper.geometry.dispose();
+        const axisMaterials = Array.isArray(axesHelper.material)
+          ? axesHelper.material
+          : [axesHelper.material];
+        axisMaterials.forEach((material) => {
+          material.dispose();
+        });
+      }
+      axesHelperRef.current = null;
+
+      const coordinateFrame = coordinateFrameRef.current;
+      if (coordinateFrame) {
+        coordinateFrame.geometry.dispose();
+        const frameMaterials = Array.isArray(coordinateFrame.material)
+          ? coordinateFrame.material
+          : [coordinateFrame.material];
+        frameMaterials.forEach((material) => {
+          material.dispose();
+        });
+      }
+      coordinateFrameRef.current = null;
 
       renderer.dispose();
 

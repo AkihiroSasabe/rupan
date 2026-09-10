@@ -238,6 +238,8 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
 
         // 原点に XYZ 軸を表示
         const axes = new THREE.AxesHelper(maxSize * 0.5);
+        // AxesHelperの途中だけ明るくなる補間色を使わず、軸全体を原色にする。
+        axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
         scene.add(axes);
 
         // 現在選択中の点を表すmarkerの大きさを指定
