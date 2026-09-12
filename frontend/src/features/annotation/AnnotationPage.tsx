@@ -93,6 +93,16 @@ function AnnotationPage() {
     setObjectPoint(null);
   }
 
+  // 指定された対応点だけを一覧から除外し、それまでのPnP計算結果を無効にする。
+  function removeCorrespondence(id: number) {
+    setCorrespondences((current) =>
+      current.filter((correspondence) => correspondence.id !== id),
+    );
+    setPose(null);
+    setReprojectionError(null);
+    setPnpError(null);
+  }
+
   async function handleSolvePnp() {
     if (!camera) {
       setPnpError("Camera calibration is not loaded");
@@ -168,6 +178,7 @@ function AnnotationPage() {
         <CorrespondenceList
           correspondences={correspondences}
           perPointErrors={reprojectionError?.perPointPx ?? null}
+          onRemove={removeCorrespondence}
         />
         <EstimatedPosePanel
           pose={pose}

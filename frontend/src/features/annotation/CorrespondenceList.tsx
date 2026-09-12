@@ -3,15 +3,17 @@ import type { Correspondence } from "./types";
 type CorrespondenceListProps = {
   correspondences: Correspondence[];
   perPointErrors: number[] | null;
+  onRemove: (id: number) => void;
 };
 
 function CorrespondenceList({
   correspondences,
   perPointErrors,
+  onRemove,
 }: CorrespondenceListProps) {
   return (
     <section className="correspondence-list">
-      <h3>Correspondences</h3>
+      <h3>2D-3D Correspondences</h3>
 
       {correspondences.length === 0 ? (
         <p className="empty-result">No correspondences yet.</p>
@@ -24,6 +26,7 @@ function CorrespondenceList({
                 <th scope="col">Image point (px)</th>
                 <th scope="col">Object point</th>
                 <th scope="col">Error (px)</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -43,6 +46,14 @@ function CorrespondenceList({
                     {perPointErrors?.[index] === undefined
                       ? "—"
                       : perPointErrors[index].toFixed(3)}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(correspondence.id)}
+                    >
+                      Remove
+                    </button>
                   </td>
                 </tr>
               ))}
