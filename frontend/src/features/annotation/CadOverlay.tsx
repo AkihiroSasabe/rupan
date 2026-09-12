@@ -174,10 +174,11 @@ function CadOverlay({
               vertexColors: geometry.hasAttribute("color"),
               roughness: 0.65,
               metalness: 0,
-              // CAD overlayの後に描画し、CADに隠れないようにする。
-              transparent: true,
-              depthWrite: false,
-              depthTest: false,
+              // 以下の3つにより、座標軸同士はポリゴンの並び順ではなく実際の奥行きどおりに隠し合う。
+              // CADはdepthWrite=falseなので、座標軸は引き続きCADの上に表示される。
+              transparent: false, // 半透明として合成せず、不透明な物体として描画する設定。
+              depthWrite: true, // 描いた場所の奥行きを記録し、後から描く奥側の面を隠す設定。
+              depthTest: true, // 描く場所が既に手前の物体で埋まっていれば、描画しない設定。
             });
             const coordinateFrame = new THREE.Mesh(geometry, material);
             coordinateFrame.scale.setScalar(maxSize * 0.5);
