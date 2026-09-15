@@ -31,6 +31,11 @@ function AnnotationPage() {
   const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
   const [objectPoint, setObjectPoint] = useState<Point3 | null>(null);
   const [correspondences, setCorrespondences] = useState<Correspondence[]>([]);
+  const [editingCorrespondence, setEditingCorrespondence] =
+    useState<Correspondence | null>(null);
+  const [editingImageOrigin, setEditingImageOrigin] = useState<Point2 | null>(
+    null,
+  );
   const [pose, setPose] = useState<Pose | null>(null);
   const [reprojectionError, setReprojectionError] =
     useState<ReprojectionError | null>(null);
@@ -103,6 +108,30 @@ function AnnotationPage() {
     setPnpError(null);
   }
 
+  // 指定された対応点を数値入力後の座標で置き換え、以前のPnP計算結果を無効にする。
+  function updateCorrespondence(
+    id: number,
+    updatedCorrespondence: Correspondence,
+  ) {
+    setCorrespondences((current) =>
+      current.map((correspondence) =>
+        correspondence.id === id ? updatedCorrespondence : correspondence,
+      ),
+    );
+    setPose(null);
+    setReprojectionError(null);
+    setPnpError(null);
+  }
+
+  // 編集開始時の画像座標を保存し、ズームの中心として使う。
+  function handleEditingChange(
+    correspondence: Correspondence | null,
+    imageOrigin: Point2 | null,
+  ) {
+    setEditingCorrespondence(correspondence);
+    setEditingImageOrigin(imageOrigin);
+  }
+
   async function handleSolvePnp() {
     if (!camera) {
       setPnpError("Camera calibration is not loaded");
@@ -143,6 +172,8 @@ function AnnotationPage() {
         <ImageViewer
           point={imagePoint}
           correspondences={correspondences}
+          editingCorrespondence={editingCorrespondence}
+          editingImageOrigin={editingImageOrigin}
           camera={camera}
           pose={pose}
           onPointChange={setImagePoint}
@@ -152,6 +183,7 @@ function AnnotationPage() {
         <CadViewer
           point={objectPoint}
           correspondences={correspondences}
+          editingCorrespondence={editingCorrespondence}
           onPointChange={setObjectPoint}
         />
       </div>
@@ -179,6 +211,8 @@ function AnnotationPage() {
           correspondences={correspondences}
           perPointErrors={reprojectionError?.perPointPx ?? null}
           onRemove={removeCorrespondence}
+          onUpdate={updateCorrespondence}
+          onEditingChange={handleEditingChange}
         />
         <EstimatedPosePanel
           pose={pose}

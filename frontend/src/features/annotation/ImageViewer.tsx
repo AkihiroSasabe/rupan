@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent } from "react";
 import CadOverlay from "./CadOverlay";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
@@ -10,10 +10,17 @@ type ImageInfo = {
   height: number;
 };
 
+type DisplaySize = {
+  width: number;
+  height: number;
+};
+
 import type { Camera, Correspondence, Point2, Pose } from "./types";
 type ImageViewerProps = {
   point: Point2 | null;
   correspondences: Correspondence[];
+  editingCorrespondence: Correspondence | null;
+  editingImageOrigin: Point2 | null;
   camera: Camera | null;
   pose: Pose | null;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
@@ -23,6 +30,8 @@ type ImageViewerProps = {
 function ImageViewer({
   point,
   correspondences,
+  editingCorrespondence,
+  editingImageOrigin,
   camera,
   pose,
   onPointChange,
@@ -33,15 +42,38 @@ function ImageViewer({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
+  const [imageDisplaySize, setImageDisplaySize] = useState<DisplaySize | null>(
+    null,
+  );
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
   const [showOverlayAxes, setShowOverlayAxes] = useState(true);
   const [showOverlayAxisLines, setShowOverlayAxisLines] = useState(false);
+  const imageStageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     // 画面の初回表示時だけ、public 配下の既定画像を表示する。
     setImageUrl("/bop/itodd/val/000001/gray_png/000347.png");
     setFileName("000347.png");
   }, []);
+
+  useEffect(() => {
+    const imageStage = imageStageRef.current;
+    if (!imageStage) {
+      return;
+    }
+
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      setImageDisplaySize({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+      });
+    });
+
+    resizeObserver.observe(imageStage);
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, [imageUrl]);
 
   // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
   //     引数の event には「どの入力欄で、何が選ばれたか」が入る
@@ -67,6 +99,7 @@ function ImageViewer({
     setImageUrl(url);
     setFileName(file.name);
     setImageInfo(null);
+    setImageDisplaySize(null);
 
     onImageChange();
   }
@@ -172,7 +205,18 @@ function ImageViewer({
       <div className="viewer-content">
         {imageUrl ? (
           <div className="image-container">
-            <div className="image-stage">
+            <div
+              ref={imageStageRef}
+              className="image-stage"
+              style={
+                editingImageOrigin && imageInfo
+                  ? {
+                      transform: `translate(calc(50% - ${(editingImageOrigin.x / imageInfo.width) * 800}%), calc(50% - ${(editingImageOrigin.y / imageInfo.height) * 800}%)) scale(8)`,
+                      transformOrigin: "0 0",
+                    }
+                  : undefined
+              }
+            >
               <img
                 className="image-viewer-image"
                 src={imageUrl}
@@ -205,11 +249,47 @@ function ImageViewer({
                   // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
                   // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
                   // map(...) => {return ***} がセットの構文
+                  const isEditing =
+                    editingCorrespondence?.id === correspondence.id;
+                  if (isEditing && editingCorrespondence) {
+                    const p = editingCorrespondence.imagePoint;
+                    const horizontalLineWidth =
+                      imageDisplaySize && imageInfo
+                        ? (imageDisplaySize.height / imageInfo.height) * 8
+                        : 1;
+                    const verticalLineWidth =
+                      imageDisplaySize && imageInfo
+                        ? (imageDisplaySize.width / imageInfo.width) * 8
+                        : 1;
+
+                    return (
+                      <div
+                        key={correspondence.id}
+                        className="image-editing-marker"
+                      >
+                        <div
+                          className="image-editing-horizontal-line"
+                          style={{
+                            top: `${(p.y / imageInfo.height) * 100}%`,
+                            height: `${horizontalLineWidth}px`,
+                          }}
+                        />
+                        <div
+                          className="image-editing-vertical-line"
+                          style={{
+                            left: `${(p.x / imageInfo.width) * 100}%`,
+                            width: `${verticalLineWidth}px`,
+                          }}
+                        />
+                      </div>
+                    );
+                  }
+
                   const p = correspondence.imagePoint;
                   // return の中では、対応点ごとに1つの div を作っている。
                   return (
                     <div
-                      key={index}
+                      key={correspondence.id}
                       className="image-correspondence-marker"
                       style={{
                         left: `${(p.x / imageInfo.width) * 100}%`,

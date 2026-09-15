@@ -23,6 +23,7 @@ import type { Correspondence, Point3 } from "./types";
 type CadViewerProps = {
   point: Point3 | null;
   correspondences: Correspondence[];
+  editingCorrespondence: Correspondence | null;
   onPointChange: (point: Point3) => void;
 };
 
@@ -32,7 +33,12 @@ type CadBounds = {
   size: Point3;
 };
 
-function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
+function CadViewer({
+  point,
+  correspondences,
+  editingCorrespondence,
+  onPointChange,
+}: CadViewerProps) {
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
   //
   // React Component内の実際の <div> をThree.jsから触るための参照
@@ -386,7 +392,7 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
       currentMarkerMaterial.dispose();
       // Correspondence markers
       markerGroup.children.forEach((child) => {
-        if (child instanceof THREE.Mesh) {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
           child.geometry.dispose();
 
           if (child.material instanceof THREE.Material) {
@@ -451,7 +457,7 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
     // dispose() で不要になったリソースを明示的に解放する。
     // React の DOM と違い、Three.js は自動で完全には片付けてくれない。
     group.children.forEach((child) => {
-      if (child instanceof THREE.Mesh) {
+      if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
         child.geometry.dispose();
         if (child.material instanceof THREE.Material) {
           child.material.dispose();
@@ -470,7 +476,47 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
 
     // Correspondenceからmarkerを再生成
     correspondences.forEach((correspondence, index) => {
-      const point = correspondence.objectPoint;
+      const isEditing = editingCorrespondence?.id === correspondence.id;
+      const point =
+        isEditing && editingCorrespondence
+          ? editingCorrespondence.objectPoint
+          : correspondence.objectPoint;
+
+      // 保存されているPoint3は object-local座標なので、表示時にworld座標へ戻す。
+      const localPoint = new THREE.Vector3(point.x, point.y, point.z);
+      const worldPoint = model.localToWorld(localPoint.clone());
+
+      if (isEditing) {
+        // 編集中の点は番号付きの球ではなく、3本の直交線で中心位置を示す。
+        const halfLength = modelSizeRef.current * 0.05;
+        const axisEndpoints = [
+          [
+            new THREE.Vector3(-halfLength, 0, 0),
+            new THREE.Vector3(halfLength, 0, 0),
+          ],
+          [
+            new THREE.Vector3(0, -halfLength, 0),
+            new THREE.Vector3(0, halfLength, 0),
+          ],
+          [
+            new THREE.Vector3(0, 0, -halfLength),
+            new THREE.Vector3(0, 0, halfLength),
+          ],
+        ];
+
+        axisEndpoints.forEach(([start, end]) => {
+          const geometry = new THREE.BufferGeometry().setFromPoints([
+            start,
+            end,
+          ]);
+          const material = new THREE.LineBasicMaterial({ color: 0xf59e0b });
+          const marker = new THREE.Line(geometry, material);
+          marker.position.copy(worldPoint);
+          group.add(marker);
+        });
+        return;
+      }
+
       const geometry = new THREE.SphereGeometry(
         modelSizeRef.current * 0.015, // radius — Sphere radius. Expects a Float. Default 1
         16, // widthSegments — Number of horizontal segments. Minimum value is 3, and the Expects a Integer. Default 32
@@ -479,15 +525,6 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
       const material = new THREE.MeshBasicMaterial({ color: 0x2563eb });
       const marker = new THREE.Mesh(geometry, material);
 
-      //
-      // 保存されているPoint3は
-      // object-local座標。
-      //
-      // 表示時にworld座標へ戻す。
-      //
-
-      const localPoint = new THREE.Vector3(point.x, point.y, point.z);
-      const worldPoint = model.localToWorld(localPoint.clone());
       marker.position.copy(worldPoint);
 
       // 番号label
@@ -498,7 +535,7 @@ function CadViewer({ point, correspondences, onPointChange }: CadViewerProps) {
       marker.add(label);
       group.add(marker);
     });
-  }, [correspondences]);
+  }, [correspondences, editingCorrespondence]);
 
   return (
     <section className="viewer-panel">
