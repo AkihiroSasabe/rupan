@@ -12,6 +12,7 @@ type CadOverlayProps = {
   opacity: number;
   showAxes: boolean;
   showAxisLines: boolean;
+  cadModelUrl: string;
 };
 
 function CadOverlay({
@@ -22,6 +23,7 @@ function CadOverlay({
   opacity,
   showAxes,
   showAxisLines,
+  cadModelUrl,
 }: CadOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const poseRootRef = useRef<THREE.Group | null>(null);
@@ -29,6 +31,7 @@ function CadOverlay({
   const materialsRef = useRef<THREE.Material[]>([]);
   const axesHelperRef = useRef<THREE.AxesHelper | null>(null);
   const coordinateFrameRef = useRef<THREE.Mesh | null>(null);
+  const opacityRef = useRef(opacity);
   const showAxesRef = useRef(showAxes);
   const showAxisLinesRef = useRef(showAxisLines);
 
@@ -89,11 +92,11 @@ function CadOverlay({
     poseRoot.matrixAutoUpdate = false;
     scene.add(poseRoot);
     poseRootRef.current = poseRoot;
-    // Load the same CAD model
+    // CADビューアーと同じCADを読み込む。
     const loader = new GLTFLoader();
     const coordinateFrameLoader = new PLYLoader();
     loader.load(
-      "/models/sample.glb",
+      cadModelUrl,
 
       (gltf) => {
         const model = gltf.scene;
@@ -115,7 +118,7 @@ function CadOverlay({
 
             cloned.transparent = true;
 
-            cloned.opacity = opacity;
+            cloned.opacity = opacityRef.current;
 
             //
             // 半透明CADで奥側が
@@ -283,7 +286,7 @@ function CadOverlay({
       poseRootRef.current = null;
       cameraRef.current = null;
     };
-  }, []);
+  }, [cadModelUrl]);
 
   // (2)
   //  OpenCV camera intrinsics
@@ -384,6 +387,7 @@ function CadOverlay({
 
   // (4) Opacity (不透明度)の変更
   useEffect(() => {
+    opacityRef.current = opacity;
     materialsRef.current.forEach((material) => {
       material.opacity = opacity;
       material.needsUpdate = true;

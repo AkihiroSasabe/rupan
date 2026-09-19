@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
@@ -26,6 +26,7 @@ import type {
 // };
 
 function AnnotationPage() {
+  const defaultCadModelUrl = "/models/sample.glb";
   // stateを子(ImageViewer())から、親(AnnotationPage())に持ち上げる（lifting state up）
   //     画像の2Dの点 <-> CADの3Dの点 の対応付けをするために、親であるAnnotationPage()が、画像の2Dの点を保持する必要がある。
   const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
@@ -42,6 +43,18 @@ function AnnotationPage() {
   const [pnpError, setPnpError] = useState<string | null>(null);
   const [isSolving, setIsSolving] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
+  const [cadModelUrl, setCadModelUrl] = useState(defaultCadModelUrl);
+  const [cadFileName, setCadFileName] = useState("sample.glb");
+  const cadObjectUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    // アップロードしたCAD用の一時URLを、画面を閉じるときに解放する。
+    return () => {
+      if (cadObjectUrlRef.current) {
+        URL.revokeObjectURL(cadObjectUrlRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     // 別画面への切替で削除されると false になり、読み込み後のカメラ更新を防ぐ。
@@ -166,6 +179,27 @@ function AnnotationPage() {
     // setPnpError(null);
   }
 
+  function handleCadChange(file: File) {
+    const nextCadModelUrl = URL.createObjectURL(file);
+
+    if (cadObjectUrlRef.current) {
+      URL.revokeObjectURL(cadObjectUrlRef.current);
+    }
+    cadObjectUrlRef.current = nextCadModelUrl;
+
+    setCadModelUrl(nextCadModelUrl);
+    setCadFileName(file.name);
+
+    // CADが変わると、旧CAD上で選択した3D点とそのPnP結果は使えなくなる。
+    setObjectPoint(null);
+    setCorrespondences([]);
+    setEditingCorrespondence(null);
+    setEditingImageOrigin(null);
+    setPose(null);
+    setReprojectionError(null);
+    setPnpError(null);
+  }
+
   return (
     <main className="annotation-page">
       <div className="workspace">
@@ -176,6 +210,7 @@ function AnnotationPage() {
           editingImageOrigin={editingImageOrigin}
           camera={camera}
           pose={pose}
+          cadModelUrl={cadModelUrl}
           onPointChange={setImagePoint}
           onImageChange={() => setImagePoint(null)}
         />
@@ -184,7 +219,10 @@ function AnnotationPage() {
           point={objectPoint}
           correspondences={correspondences}
           editingCorrespondence={editingCorrespondence}
+          cadModelUrl={cadModelUrl}
+          cadFileName={cadFileName}
           onPointChange={setObjectPoint}
+          onCadChange={handleCadChange}
         />
       </div>
       <div className="annotation-toolbar">

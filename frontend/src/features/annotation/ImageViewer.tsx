@@ -23,6 +23,7 @@ type ImageViewerProps = {
   editingImageOrigin: Point2 | null;
   camera: Camera | null;
   pose: Pose | null;
+  cadModelUrl: string;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
   onImageChange: () => void; // 新しい画像を選択したら、
 };
@@ -34,6 +35,7 @@ function ImageViewer({
   editingImageOrigin,
   camera,
   pose,
+  cadModelUrl,
   onPointChange,
   onImageChange,
 }: ImageViewerProps) {
@@ -241,6 +243,7 @@ function ImageViewer({
                   opacity={overlayOpacity}
                   showAxes={showOverlayAxes}
                   showAxisLines={showOverlayAxisLines}
+                  cadModelUrl={cadModelUrl}
                 />
               )}
 

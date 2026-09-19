@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
 
 // Three.js本体。3D空間、カメラ、光、形状などを作る機能
 // "import * as THREE" は Three.js由来の機能だと分かりやすくする書き方
@@ -24,7 +25,10 @@ type CadViewerProps = {
   point: Point3 | null;
   correspondences: Correspondence[];
   editingCorrespondence: Correspondence | null;
+  cadModelUrl: string;
+  cadFileName: string;
   onPointChange: (point: Point3) => void;
+  onCadChange: (file: File) => void;
 };
 
 type CadBounds = {
@@ -37,7 +41,10 @@ function CadViewer({
   point,
   correspondences,
   editingCorrespondence,
+  cadModelUrl,
+  cadFileName,
   onPointChange,
+  onCadChange,
 }: CadViewerProps) {
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
   //
@@ -183,7 +190,7 @@ function CadViewer({
     //   )
     loader.load(
       // ブラウザから見たファイルのURL
-      "/models/sample.glb",
+      cadModelUrl,
 
       // 読み込み成功時の処理。
       // gltf に読み込んだ結果が入る。
@@ -417,7 +424,19 @@ function CadViewer({
         container.removeChild(labelRenderer.domElement);
       }
     };
-  }, [onPointChange]);
+  }, [cadModelUrl, onPointChange]);
+
+  // ファイル選択欄からGLB形式のCADを選んだとき、親コンポーネントへ渡す。
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    onCadChange(file);
+    // 同じファイルを続けて選び直した場合にも、変更イベントが発生するようにする。
+    event.target.value = "";
+  }
 
   /* 2つ目のuseEffect()。
    * 現在選択中のPoint3と、Three.js側の赤markerを同期する。
@@ -559,6 +578,18 @@ function CadViewer({
               {point.z.toFixed(4)}
             </span>
           )}
+        </div>
+
+        <div>
+          <p className="image-file-name">{cadFileName}</p>
+          <label className="file-button">
+            Open CAD
+            <input
+              type="file"
+              accept=".glb,model/gltf-binary"
+              onChange={handleFileChange}
+            />
+          </label>
         </div>
       </div>
 
