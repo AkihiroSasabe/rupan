@@ -140,13 +140,14 @@ function CadViewer({
     );
     scene.add(ambientLight);
 
-    // (1, 1, 1) 方向から当たる平行光。形状の立体感を出す
+    // カメラ位置から注視点へ当てる平行光。どの方向から見ても形状の立体感を出す
     const directionalLight = new THREE.DirectionalLight(
       0xffffff, // color
       2.0, // intensity
     );
-    directionalLight.position.set(1, 1, 1);
     scene.add(directionalLight);
+    // DirectionalLightのtargetはsceneに追加しないと、位置の更新が反映されない。
+    scene.add(directionalLight.target);
 
     // 現在選択中の点を表すmarker
     // 登録済みCorrespondenceとは別。
@@ -350,6 +351,12 @@ function CadViewer({
     function animate() {
       // 慣性付きのOrbitControlsの位置を少し進める
       controls.update();
+
+      // カメラと同じ側からCADへ光を当てる。
+      // これにより、どの方向へ回転しても手前側の面と縁を確認しやすくする。
+      directionalLight.position.copy(camera.position);
+      directionalLight.target.position.copy(controls.target);
+
       // 現在のカメラからシーンをCanvasへ描画
       renderer.render(scene, camera);
       // CSS2DRendererで、番号labelを描画

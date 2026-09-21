@@ -83,8 +83,11 @@ function CadOverlay({
     // Lighting
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
     scene.add(ambientLight);
+
+    // OverlayのrenderCameraはRGBカメラと同じ位置である原点に固定されている。
+    // その位置からCAD中心へ向けて主光を当て、どの姿勢でも手前側の形状を確認しやすくする。
     const directionalLight = new THREE.DirectionalLight(0xffffff, 2.0);
-    directionalLight.position.set(1, 1, 1);
+    directionalLight.position.copy(renderCamera.position);
     scene.add(directionalLight);
 
     // Pose transformation root
@@ -141,6 +144,14 @@ function CadOverlay({
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
         const maxSize = Math.max(size.x, size.y, size.z);
+
+        // CAD中心はposeRootの子にすることで、PnP姿勢とともに移動・回転する。
+        // 平行光はRGBカメラ位置からこの点へ向ける。
+        const lightTarget = new THREE.Object3D();
+        lightTarget.position.copy(box.getCenter(new THREE.Vector3()));
+        poseRoot.add(lightTarget);
+        directionalLight.target = lightTarget;
+
         const axes = new THREE.AxesHelper(maxSize * 0.5);
         // AxesHelperの途中だけ明るくなる補間色を使わず、軸全体を原色にする。
         axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
