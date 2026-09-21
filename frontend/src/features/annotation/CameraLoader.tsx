@@ -6,6 +6,9 @@ type CameraLoaderProps = {
   onCameraChange: (camera: Camera) => void;
 };
 
+type IntrinsicKey = keyof Camera["intrinsics"];
+type DistortionKey = keyof Camera["distortion"];
+
 function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -25,6 +28,51 @@ function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
     }
   }
 
+  function handleIntrinsicChange(
+    key: IntrinsicKey,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    if (!camera) {
+      return;
+    }
+
+    const value = event.currentTarget.valueAsNumber;
+    // 空欄や数値として未完成の入力中は、現在のカメラ設定を変更しない。
+    if (!Number.isFinite(value)) {
+      return;
+    }
+
+    onCameraChange({
+      ...camera,
+      intrinsics: {
+        ...camera.intrinsics,
+        [key]: value,
+      },
+    });
+  }
+
+  function handleDistortionChange(
+    key: DistortionKey,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    if (!camera) {
+      return;
+    }
+
+    const value = event.currentTarget.valueAsNumber;
+    if (!Number.isFinite(value)) {
+      return;
+    }
+
+    onCameraChange({
+      ...camera,
+      distortion: {
+        ...camera.distortion,
+        [key]: value,
+      },
+    });
+  }
+
   return (
     <div className="camera-loader">
       {/* <label> は、フォームの入力欄に説明や操作用の見出しを結び付ける要素。
@@ -39,16 +87,89 @@ function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
       </label>
 
       {camera && (
-        <span>
-          {/* <span> は、文章の一部をまとめるための汎用インライン要素。
-          見た目や意味は特に持たず、CSSで装飾したり値を表示する用途に使う。 */}
-          fx={camera.intrinsics.fx.toFixed(6)}, fy=
-          {camera.intrinsics.fy.toFixed(6)}, cx=
-          {camera.intrinsics.cx.toFixed(6)}, cy=
-          {camera.intrinsics.cy.toFixed(6)}, width={camera.imageSize.width},
-          height=
-          {camera.imageSize.height}
-        </span>
+        <div className="camera-parameter-fields">
+          <label>
+            fx
+            <input
+              type="number"
+              step="any"
+              value={camera.intrinsics.fx}
+              onChange={(event) => handleIntrinsicChange("fx", event)}
+            />
+          </label>
+          <label>
+            fy
+            <input
+              type="number"
+              step="any"
+              value={camera.intrinsics.fy}
+              onChange={(event) => handleIntrinsicChange("fy", event)}
+            />
+          </label>
+          <label>
+            cx
+            <input
+              type="number"
+              step="any"
+              value={camera.intrinsics.cx}
+              onChange={(event) => handleIntrinsicChange("cx", event)}
+            />
+          </label>
+          <label>
+            cy
+            <input
+              type="number"
+              step="any"
+              value={camera.intrinsics.cy}
+              onChange={(event) => handleIntrinsicChange("cy", event)}
+            />
+          </label>
+          <label>
+            k1
+            <input
+              type="number"
+              step="any"
+              value={camera.distortion.k1}
+              onChange={(event) => handleDistortionChange("k1", event)}
+            />
+          </label>
+          <label>
+            k2
+            <input
+              type="number"
+              step="any"
+              value={camera.distortion.k2}
+              onChange={(event) => handleDistortionChange("k2", event)}
+            />
+          </label>
+          <label>
+            k3
+            <input
+              type="number"
+              step="any"
+              value={camera.distortion.k3}
+              onChange={(event) => handleDistortionChange("k3", event)}
+            />
+          </label>
+          <label>
+            p1
+            <input
+              type="number"
+              step="any"
+              value={camera.distortion.p1}
+              onChange={(event) => handleDistortionChange("p1", event)}
+            />
+          </label>
+          <label>
+            p2
+            <input
+              type="number"
+              step="any"
+              value={camera.distortion.p2}
+              onChange={(event) => handleDistortionChange("p2", event)}
+            />
+          </label>
+        </div>
       )}
     </div>
   );

@@ -51,6 +51,7 @@
 }
 
 .camera-loader {
+  flex: 1;
   min-width: 0;
 
   display: flex;
@@ -59,14 +60,46 @@
   gap: 8px;
 }
 
-.camera-loader > span {
-  overflow: hidden;
+.camera-parameter-fields {
+  flex: 1;
+  min-width: 0;
+
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+
+  gap: 6px;
+}
+
+.camera-parameter-fields label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+
+  gap: 4px;
 
   color: #4b5563;
 
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.camera-parameter-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+
+  font: inherit;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.camera-parameter-fields input::-webkit-inner-spin-button,
+.camera-parameter-fields input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
 }
 
 .correspondence-controls {
