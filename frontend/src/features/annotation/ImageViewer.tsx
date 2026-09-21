@@ -54,8 +54,8 @@ function ImageViewer({
 
   useEffect(() => {
     // 画面の初回表示時だけ、public 配下の既定画像を表示する。
-    setImageUrl("/bop/itodd/val/000001/gray_png/000347.png");
-    setFileName("000347.png");
+    setImageUrl("/bop/itodd/val/000001/gray_png/000350.png");
+    setFileName("000350.png");
   }, []);
 
   useEffect(() => {
