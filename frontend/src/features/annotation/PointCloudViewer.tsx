@@ -213,7 +213,7 @@ function PointCloudViewer({
         console.error("Failed to load default depth PNG:", error);
         if (isActive) {
           setDepthImage(null);
-          setErrorMessage("既定の深度PNGを読み込めませんでした。");
+          setErrorMessage("Failed to load the default depth PNG.");
         }
       } finally {
         if (isActive) {
@@ -478,8 +478,8 @@ function PointCloudViewer({
       console.error("Failed to load depth PNG:", error);
       setErrorMessage(
         error instanceof Error
-          ? `深度PNGを読み込めませんでした: ${error.message}`
-          : "深度PNGを読み込めませんでした。",
+          ? `Failed to load depth PNG: ${error.message}`
+          : "Failed to load depth PNG.",
       );
     } finally {
       setIsLoading(false);
@@ -487,18 +487,18 @@ function PointCloudViewer({
   }
 
   const statusMessage = isLoading
-    ? "深度PNGを読み込み中…"
+    ? "Loading depth PNG…"
     : (errorMessage ??
       (!camera
-        ? "カメラ内部パラメータを読み込み中です。"
+        ? "Loading camera intrinsics…"
         : !depthImage
-          ? "深度PNGを選択してください。"
+          ? "Select a depth PNG."
           : null));
 
   return (
     <section className="viewer-panel">
       <div className="viewer-header point-cloud-header">
-        <div>
+        <div className="point-cloud-header-row">
           <h2>Point Cloud</h2>
           {depthImage && (
             <span className="image-info">
@@ -508,7 +508,7 @@ function PointCloudViewer({
           {depthStatistics && (
             <span
               className="image-info"
-              title="深度値ゼロを除く、間引き前の深度画像全体の統計値"
+              title="Statistics for all non-zero depth values before downsampling"
             >
               Depth (mm): min{" "}
               {formatDepthMm(depthStatistics.minValue, depthScaleMm)} · med{" "}
@@ -519,7 +519,7 @@ function PointCloudViewer({
           {pose && <span className="image-point-info"> PnP CAD overlay</span>}
         </div>
 
-        <div className="point-cloud-actions">
+        <div className="point-cloud-header-row">
           <label className="point-cloud-control">
             Point size
             <input
@@ -562,7 +562,9 @@ function PointCloudViewer({
               }}
             />
           </label>
-          <p className="image-file-name">{depthFileName}</p>
+          <p className="image-file-name point-cloud-file-name">
+            {depthFileName}
+          </p>
           <label className="file-button">
             Open Depth
             <input

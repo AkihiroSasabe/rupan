@@ -46,7 +46,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
     pngBytes.length < PNG_SIGNATURE.length ||
     PNG_SIGNATURE.some((byte, index) => pngBytes[index] !== byte)
   ) {
-    throw new Error("PNGファイルではありません。");
+    throw new Error("The selected file is not a PNG.");
   }
 
   let offset = PNG_SIGNATURE.length;
@@ -59,7 +59,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
 
   while (offset < pngBytes.length) {
     if (offset + 12 > pngBytes.length) {
-      throw new Error("PNGファイルが途中で終わっています。");
+      throw new Error("The PNG file ended unexpectedly.");
     }
 
     const length = readUint32(pngBytes, offset);
@@ -69,7 +69,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
     const nextOffset = dataEnd + 4;
 
     if (dataEnd < dataOffset || nextOffset > pngBytes.length) {
-      throw new Error("PNGチャンクの長さが不正です。");
+      throw new Error("The PNG chunk length is invalid.");
     }
 
     const type = String.fromCharCode(
@@ -81,7 +81,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
 
     if (type === "IHDR") {
       if (hasHeader || length !== 13) {
-        throw new Error("PNGヘッダーが不正です。");
+        throw new Error("The PNG header is invalid.");
       }
 
       width = readUint32(pngBytes, dataOffset);
@@ -102,15 +102,13 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
         filterMethod !== 0 ||
         interlaceMethod !== 0
       ) {
-        throw new Error(
-          "16-bitグレースケール・非インターレースPNGを選択してください。",
-        );
+        throw new Error("Select a 16-bit grayscale, non-interlaced PNG.");
       }
 
       hasHeader = true;
     } else if (type === "IDAT") {
       if (!hasHeader) {
-        throw new Error("PNGヘッダーより前に画像データがあります。");
+        throw new Error("The PNG contains image data before its header.");
       }
       const part = pngBytes.slice(dataOffset, dataEnd);
       compressedParts.push(part);
@@ -124,7 +122,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
   }
 
   if (!hasHeader || !hasEnd || compressedParts.length === 0) {
-    throw new Error("深度画像データを読み取れませんでした。");
+    throw new Error("The PNG does not contain readable depth image data.");
   }
 
   const compressed = new Uint8Array(compressedLength);
@@ -138,13 +136,13 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
   try {
     raw = unzlibSync(compressed);
   } catch {
-    throw new Error("PNGの圧縮データを展開できませんでした。");
+    throw new Error("The PNG compressed data could not be decompressed.");
   }
 
   const rowByteLength = width * 2;
   const expectedLength = height * (rowByteLength + 1);
   if (raw.length !== expectedLength) {
-    throw new Error("PNGの展開後サイズが不正です。");
+    throw new Error("The decompressed PNG size is invalid.");
   }
 
   const values = new Uint16Array(width * height);
@@ -180,7 +178,7 @@ export function decodeDepthPng(pngBytes: Uint8Array): DepthImage {
             (source + paethPredictor(left, above, upperLeft)) & 0xff;
           break;
         default:
-          throw new Error("対応していないPNGフィルターです。");
+          throw new Error("The PNG uses an unsupported filter.");
       }
     }
 

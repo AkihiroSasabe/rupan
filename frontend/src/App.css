@@ -318,15 +318,20 @@
 }
 
 .point-cloud-header {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+
   gap: 8px;
 }
 
-.point-cloud-actions {
+.point-cloud-header-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .point-cloud-control {
@@ -356,7 +361,7 @@
   width: 58px;
 }
 
-.point-cloud-actions .image-file-name {
+.point-cloud-file-name {
   max-width: 90px;
   margin: 0;
 }
@@ -397,11 +402,6 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
     /* 狭い画面では各Viewerを最低360px確保し、3列を無理に縮めず横スクロールできるようにする。 */
     grid-template-columns: repeat(3, minmax(360px, 1fr));
     overflow-x: auto;
-  }
-
-  /* Point Cloud Viewer上部の操作部品を必要に応じて折り返す */
-  .point-cloud-actions {
-    flex-wrap: wrap;
   }
 }
 
