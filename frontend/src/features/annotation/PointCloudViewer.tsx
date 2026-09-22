@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -16,6 +16,12 @@ type PointCloudViewerProps = {
 type PointCloudGeometry = {
   geometry: THREE.BufferGeometry;
   pointCount: number;
+};
+
+type DepthStatistics = {
+  minValue: number;
+  medianValue: number;
+  maxValue: number;
 };
 
 const DEFAULT_DEPTH_URL = "/bop/itodd/val/000001/depth_png_0p1mm/000350.png";
@@ -85,6 +91,54 @@ function createPointCloudGeometry(
   return { geometry, pointCount };
 }
 
+// 深度値ゼロを除く画像全体の統計値を求める。
+// Uint16の取り得る値ごとに個数を数えることで、全画素を並べ替えずに中央値を求める。
+function calculateDepthStatistics(
+  depthImage: DepthImage,
+): DepthStatistics | null {
+  const valueCounts = new Uint32Array(65_536);
+  let validCount = 0;
+  let minValue = Number.POSITIVE_INFINITY;
+  let maxValue = Number.NEGATIVE_INFINITY;
+
+  depthImage.values.forEach((value) => {
+    if (value === 0) {
+      return;
+    }
+    valueCounts[value] += 1;
+    validCount += 1;
+    minValue = Math.min(minValue, value);
+    maxValue = Math.max(maxValue, value);
+  });
+
+  if (validCount === 0) {
+    return null;
+  }
+
+  const lowerMedianIndex = Math.floor((validCount - 1) / 2);
+  const upperMedianIndex = Math.floor(validCount / 2);
+  let cumulativeCount = 0;
+  let lowerMedianValue = 0;
+  let upperMedianValue = 0;
+
+  for (let value = 1; value < valueCounts.length; value += 1) {
+    cumulativeCount += valueCounts[value];
+    if (cumulativeCount > lowerMedianIndex && lowerMedianValue === 0) {
+      lowerMedianValue = value;
+    }
+    if (cumulativeCount > upperMedianIndex) {
+      upperMedianValue = value;
+      break;
+    }
+  }
+
+  return {
+    minValue,
+    medianValue: (lowerMedianValue + upperMedianValue) / 2,
+    maxValue,
+  };
+}
+
 function disposeObject(object: THREE.Object3D) {
   object.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) {
@@ -98,20 +152,45 @@ function disposeObject(object: THREE.Object3D) {
   });
 }
 
+function removePointCloud(scene: THREE.Scene, pointCloud: THREE.Points | null) {
+  if (!pointCloud) {
+    return;
+  }
+  scene.remove(pointCloud);
+  pointCloud.geometry.dispose();
+}
+
+function formatDepthMm(depthValue: number, depthScaleMm: number): string {
+  return (depthValue * depthScaleMm).toLocaleString(undefined, {
+    maximumFractionDigits: 3,
+  });
+}
+
 function PointCloudViewer({
   camera,
   pose,
   cadModelUrl,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const renderCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const pointCloudRef = useRef<THREE.Points | null>(null);
+  const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
+  const fittedDepthImageRef = useRef<DepthImage | null>(null);
   const [depthImage, setDepthImage] = useState<DepthImage | null>(null);
   const [depthFileName, setDepthFileName] = useState(DEFAULT_DEPTH_FILE_NAME);
   const [depthScaleMm, setDepthScaleMm] = useState(0.1);
   const [stride, setStride] = useState(3);
   const [pointSize, setPointSize] = useState(2);
+  const pointSizeRef = useRef(pointSize);
   const [pointCount, setPointCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const depthStatistics = useMemo(
+    () => (depthImage ? calculateDepthStatistics(depthImage) : null),
+    [depthImage],
+  );
 
   useEffect(() => {
     let isActive = true;
@@ -149,6 +228,8 @@ function PointCloudViewer({
     };
   }, []);
 
+  // Scene、Camera、OrbitControlsは一度だけ作る。
+  // 点群の見た目を更新しても、ユーザーが動かした視点を維持するため。
   useEffect(() => {
     const container = containerRef.current;
     if (!container) {
@@ -183,113 +264,9 @@ function PointCloudViewer({
     scene.add(directionalLight);
     scene.add(directionalLight.target);
 
-    let pointGeometry: THREE.BufferGeometry | null = null;
-    let pointMaterial: THREE.PointsMaterial | null = null;
-    let loadedCad: THREE.Object3D | null = null;
-    let isActive = true;
-
-    if (depthImage && camera) {
-      const pointCloud = createPointCloudGeometry(
-        depthImage,
-        camera,
-        depthScaleMm,
-        stride,
-      );
-      pointGeometry = pointCloud.geometry;
-      pointMaterial = new THREE.PointsMaterial({
-        size: pointSize,
-        vertexColors: true,
-        sizeAttenuation: false,
-      });
-      scene.add(new THREE.Points(pointGeometry, pointMaterial));
-      setPointCount(pointCloud.pointCount);
-
-      const box = pointGeometry.boundingBox;
-      if (box) {
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const distance = Math.max(size.x, size.y, size.z, 1) * 1.25;
-        renderCamera.position.set(
-          center.x + distance,
-          center.y + distance * 0.65,
-          center.z + distance,
-        );
-        controls.target.copy(center);
-        renderCamera.lookAt(center);
-        controls.update();
-      }
-    } else {
-      setPointCount(0);
-      renderCamera.position.set(500, 500, 500);
-      controls.target.set(0, 0, 0);
-      controls.update();
-    }
-
-    if (pose) {
-      const poseRoot = new THREE.Group();
-      poseRoot.matrixAutoUpdate = false;
-      const R = pose.rotationMatrix;
-      const t = pose.translation;
-
-      // CadOverlayと同じ変換で、PnPのCADを点群と共通のカメラ座標系に置く。
-      poseRoot.matrix.set(
-        R[0][0],
-        R[0][1],
-        R[0][2],
-        t[0],
-        -R[1][0],
-        -R[1][1],
-        -R[1][2],
-        -t[1],
-        -R[2][0],
-        -R[2][1],
-        -R[2][2],
-        -t[2],
-        0,
-        0,
-        0,
-        1,
-      );
-      poseRoot.matrixWorldNeedsUpdate = true;
-      scene.add(poseRoot);
-
-      const loader = new GLTFLoader();
-      loader.load(
-        cadModelUrl,
-        (gltf) => {
-          if (!isActive) {
-            disposeObject(gltf.scene);
-            return;
-          }
-
-          gltf.scene.traverse((child) => {
-            if (!(child instanceof THREE.Mesh)) {
-              return;
-            }
-            const originalMaterials = Array.isArray(child.material)
-              ? child.material
-              : [child.material];
-            const overlayMaterials = originalMaterials.map((material) => {
-              const cloned = material.clone();
-              cloned.transparent = true;
-              cloned.opacity = 0.7;
-              cloned.depthWrite = false;
-              return cloned;
-            });
-            child.material = Array.isArray(child.material)
-              ? overlayMaterials
-              : overlayMaterials[0];
-          });
-
-          loadedCad = gltf.scene;
-          poseRoot.add(loadedCad);
-        },
-        undefined,
-        (error) => {
-          console.error("Failed to load point-cloud CAD overlay:", error);
-        },
-      );
-    }
+    sceneRef.current = scene;
+    renderCameraRef.current = renderCamera;
+    controlsRef.current = controls;
 
     const resizeObserver = new ResizeObserver(() => {
       const nextWidth = container.clientWidth;
@@ -314,21 +291,174 @@ function PointCloudViewer({
     animate();
 
     return () => {
-      isActive = false;
       cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
       controls.dispose();
-      pointGeometry?.dispose();
-      pointMaterial?.dispose();
-      if (loadedCad) {
-        disposeObject(loadedCad);
-      }
+      removePointCloud(scene, pointCloudRef.current);
+      pointMaterialRef.current?.dispose();
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
+
+      sceneRef.current = null;
+      renderCameraRef.current = null;
+      controlsRef.current = null;
+      pointCloudRef.current = null;
+      pointMaterialRef.current = null;
+      fittedDepthImageRef.current = null;
     };
-  }, [camera, cadModelUrl, depthImage, depthScaleMm, pointSize, pose, stride]);
+  }, []);
+
+  // 深度画像、カメラ、Strideの変更時だけ点群Geometryを入れ替える。
+  // OrbitControlsは作り直さないため、現在の視点は変わらない。
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const renderCamera = renderCameraRef.current;
+    const controls = controlsRef.current;
+    if (!scene || !renderCamera || !controls) {
+      return;
+    }
+
+    removePointCloud(scene, pointCloudRef.current);
+    pointCloudRef.current = null;
+
+    if (!depthImage || !camera) {
+      setPointCount(0);
+      return;
+    }
+
+    const pointCloud = createPointCloudGeometry(
+      depthImage,
+      camera,
+      depthScaleMm,
+      stride,
+    );
+    const pointMaterial =
+      pointMaterialRef.current ??
+      new THREE.PointsMaterial({
+        size: pointSizeRef.current,
+        vertexColors: true,
+        sizeAttenuation: false,
+      });
+    const points = new THREE.Points(pointCloud.geometry, pointMaterial);
+    scene.add(points);
+    pointCloudRef.current = points;
+    pointMaterialRef.current = pointMaterial;
+    setPointCount(pointCloud.pointCount);
+
+    // 初回と別の深度ファイルを選択したときだけ、点群全体が収まる視点にする。
+    if (fittedDepthImageRef.current !== depthImage) {
+      const box = pointCloud.geometry.boundingBox;
+      if (box) {
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const distance = Math.max(size.x, size.y, size.z, 1) * 1.25;
+        renderCamera.position.set(
+          center.x + distance,
+          center.y + distance * 0.65,
+          center.z + distance,
+        );
+        controls.target.copy(center);
+        renderCamera.lookAt(center);
+        controls.update();
+        fittedDepthImageRef.current = depthImage;
+      }
+    }
+  }, [camera, depthImage, depthScaleMm, stride]);
+
+  // 点の見かけの大きさだけを更新する。Geometryと視点は維持する。
+  useEffect(() => {
+    const pointMaterial = pointMaterialRef.current;
+    pointSizeRef.current = pointSize;
+    if (!pointMaterial) {
+      return;
+    }
+    pointMaterial.size = pointSize;
+    pointMaterial.needsUpdate = true;
+  }, [pointSize]);
+
+  // PnP姿勢が変わったときだけ、CAD overlayを置き換える。
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || !pose) {
+      return;
+    }
+
+    const poseRoot = new THREE.Group();
+    poseRoot.matrixAutoUpdate = false;
+    const R = pose.rotationMatrix;
+    const t = pose.translation;
+
+    // CadOverlayと同じ変換で、PnPのCADを点群と共通のカメラ座標系に置く。
+    poseRoot.matrix.set(
+      R[0][0],
+      R[0][1],
+      R[0][2],
+      t[0],
+      -R[1][0],
+      -R[1][1],
+      -R[1][2],
+      -t[1],
+      -R[2][0],
+      -R[2][1],
+      -R[2][2],
+      -t[2],
+      0,
+      0,
+      0,
+      1,
+    );
+    poseRoot.matrixWorldNeedsUpdate = true;
+    scene.add(poseRoot);
+
+    let loadedCad: THREE.Object3D | null = null;
+    let isActive = true;
+    const loader = new GLTFLoader();
+    loader.load(
+      cadModelUrl,
+      (gltf) => {
+        if (!isActive) {
+          disposeObject(gltf.scene);
+          return;
+        }
+
+        gltf.scene.traverse((child) => {
+          if (!(child instanceof THREE.Mesh)) {
+            return;
+          }
+          const originalMaterials = Array.isArray(child.material)
+            ? child.material
+            : [child.material];
+          const overlayMaterials = originalMaterials.map((material) => {
+            const cloned = material.clone();
+            cloned.transparent = true;
+            cloned.opacity = 0.7;
+            cloned.depthWrite = false;
+            return cloned;
+          });
+          child.material = Array.isArray(child.material)
+            ? overlayMaterials
+            : overlayMaterials[0];
+        });
+
+        loadedCad = gltf.scene;
+        poseRoot.add(loadedCad);
+      },
+      undefined,
+      (error) => {
+        console.error("Failed to load point-cloud CAD overlay:", error);
+      },
+    );
+
+    return () => {
+      isActive = false;
+      scene.remove(poseRoot);
+      if (loadedCad) {
+        disposeObject(loadedCad);
+      }
+    };
+  }, [cadModelUrl, pose]);
 
   async function handleDepthFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -372,8 +502,18 @@ function PointCloudViewer({
           <h2>Point Cloud</h2>
           {depthImage && (
             <span className="image-info">
-              width={depthImage.width}, height={depthImage.height}, points=
-              {pointCount.toLocaleString()}
+              Count: {pointCount.toLocaleString()}
+            </span>
+          )}
+          {depthStatistics && (
+            <span
+              className="image-info"
+              title="深度値ゼロを除く、間引き前の深度画像全体の統計値"
+            >
+              Depth (mm): min{" "}
+              {formatDepthMm(depthStatistics.minValue, depthScaleMm)} · med{" "}
+              {formatDepthMm(depthStatistics.medianValue, depthScaleMm)} · max{" "}
+              {formatDepthMm(depthStatistics.maxValue, depthScaleMm)}
             </span>
           )}
           {pose && <span className="image-point-info"> PnP CAD overlay</span>}
@@ -381,7 +521,7 @@ function PointCloudViewer({
 
         <div className="point-cloud-actions">
           <label className="point-cloud-control">
-            点サイズ
+            Point size
             <input
               type="range"
               min="1"
@@ -390,11 +530,12 @@ function PointCloudViewer({
               value={pointSize}
               onChange={(event) => setPointSize(Number(event.target.value))}
             />
-            {pointSize}
+            {pointSize} px
           </label>
           <label className="point-cloud-control">
-            間引き
+            Stride
             <select
+              title="1 px は間引きなし"
               value={stride}
               onChange={(event) => setStride(Number(event.target.value))}
             >
