@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
+import PointCloudViewer from "./PointCloudViewer";
 import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
 import EstimatedPosePanel from "./EstimatedPosePanel";
@@ -223,6 +224,12 @@ function AnnotationPage() {
           cadFileName={cadFileName}
           onPointChange={setObjectPoint}
           onCadChange={handleCadChange}
+        />
+
+        <PointCloudViewer
+          camera={camera}
+          pose={pose}
+          cadModelUrl={cadModelUrl}
         />
       </div>
       <div className="annotation-toolbar">

@@ -32,7 +32,7 @@
 .workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   padding: 12px;
   min-height: 0;
@@ -315,6 +315,94 @@
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.point-cloud-header {
+  gap: 8px;
+}
+
+.point-cloud-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.point-cloud-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.point-cloud-control input[type="range"] {
+  width: 52px;
+}
+
+.point-cloud-control select,
+.depth-scale-input {
+  min-width: 0;
+  padding: 3px 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: white;
+  font: inherit;
+}
+
+.depth-scale-input {
+  width: 58px;
+}
+
+.point-cloud-actions .image-file-name {
+  max-width: 90px;
+  margin: 0;
+}
+
+.point-cloud-viewer {
+  position: relative;
+}
+
+.point-cloud-viewer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.point-cloud-message {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 16px;
+  color: #d1d5db;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* 
+CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれる特別な命令。
+@media は「画面の条件に応じて、内側のCSSだけを有効にする」というCSSの命令。
+@media のほかに、外部CSSを読む @import、フォントを定義する @font-face、
+アニメーションを定義する @keyframes がある。
+*/
+@media (max-width: 1200px) {
+  /* 画面幅が1200 CSSピクセル以下のときだけ有効 */
+  .workspace {
+    /* 狭い画面では各Viewerを最低360px確保し、3列を無理に縮めず横スクロールできるようにする。 */
+    grid-template-columns: repeat(3, minmax(360px, 1fr));
+    overflow-x: auto;
+  }
+
+  /* Point Cloud Viewer上部の操作部品を必要に応じて折り返す */
+  .point-cloud-actions {
+    flex-wrap: wrap;
+  }
 }
 
 .file-button {
