@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
@@ -6,7 +6,15 @@ import PointCloudViewer from "./PointCloudViewer";
 import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
 import EstimatedPosePanel from "./EstimatedPosePanel";
+import DepthTranslationPanel from "./DepthTranslationPanel";
 import { solvePnp } from "./api/pnp";
+import { createCadDepthRenderSession } from "./cadDepthRenderer";
+import type { DepthImage } from "./depthPng";
+import {
+  analyzeDepthResiduals,
+  createMaskCentroidRayPose,
+  type DepthTranslationRefinementResult,
+} from "./depthTranslationRefinement";
 import { cameraFromJson } from "./types";
 import type {
   Point2,
@@ -39,6 +47,16 @@ function AnnotationPage() {
     null,
   );
   const [pose, setPose] = useState<Pose | null>(null);
+  const [depthSource, setDepthSource] = useState<{
+    image: DepthImage;
+    scaleMmPerValue: number;
+  } | null>(null);
+  const [depthRefinement, setDepthRefinement] =
+    useState<DepthTranslationRefinementResult | null>(null);
+  const [depthRefinementError, setDepthRefinementError] = useState<
+    string | null
+  >(null);
+  const [isDepthRefining, setIsDepthRefining] = useState(false);
   const [reprojectionError, setReprojectionError] =
     useState<ReprojectionError | null>(null);
   const [pnpError, setPnpError] = useState<string | null>(null);
@@ -47,6 +65,29 @@ function AnnotationPage() {
   const [cadModelUrl, setCadModelUrl] = useState(defaultCadModelUrl);
   const [cadFileName, setCadFileName] = useState("sample.glb");
   const cadObjectUrlRef = useRef<string | null>(null);
+  const depthRefinementRunIdRef = useRef(0);
+
+  const clearDepthRefinement = useCallback(() => {
+    // 実行中の古い計算結果が、入力変更後に反映されないように番号を進める。
+    depthRefinementRunIdRef.current += 1;
+    setDepthRefinement(null);
+    setDepthRefinementError(null);
+    setIsDepthRefining(false);
+  }, []);
+
+  const handleDepthSourceChange = useCallback(
+    (depthImage: DepthImage | null, depthScaleMm: number) => {
+      setDepthSource(
+        depthImage
+          ? { image: depthImage, scaleMmPerValue: depthScaleMm }
+          : null,
+      );
+      clearDepthRefinement();
+    },
+    [clearDepthRefinement],
+  );
+
+  const displayedPose = depthRefinement?.refinedPose ?? pose;
 
   useEffect(() => {
     // アップロードしたCAD用の一時URLを、画面を閉じるときに解放する。
@@ -107,6 +148,7 @@ function AnnotationPage() {
     setPose(null);
     setReprojectionError(null);
     setPnpError(null);
+    clearDepthRefinement();
 
     setImagePoint(null);
     setObjectPoint(null);
@@ -120,6 +162,7 @@ function AnnotationPage() {
     setPose(null);
     setReprojectionError(null);
     setPnpError(null);
+    clearDepthRefinement();
   }
 
   // 指定された対応点を数値入力後の座標で置き換え、以前のPnP計算結果を無効にする。
@@ -135,6 +178,7 @@ function AnnotationPage() {
     setPose(null);
     setReprojectionError(null);
     setPnpError(null);
+    clearDepthRefinement();
   }
 
   // 編集開始時の画像座標を保存し、ズームの中心として使う。
@@ -153,6 +197,7 @@ function AnnotationPage() {
     }
     setIsSolving(true);
     setPnpError(null);
+    clearDepthRefinement();
     try {
       const estimated_result = await solvePnp(camera, correspondences);
 
@@ -173,6 +218,7 @@ function AnnotationPage() {
 
   function handleCameraChange(newCamera: Camera) {
     setCamera(newCamera);
+    clearDepthRefinement();
 
     // やっぱりカメラの設定値を変えたときに、以前のPoseを無効にしたくないのでコメントアウト。
     // setPose(null);
@@ -199,6 +245,97 @@ function AnnotationPage() {
     setPose(null);
     setReprojectionError(null);
     setPnpError(null);
+    clearDepthRefinement();
+  }
+
+  async function handleDepthRefinement() {
+    if (!camera || !pose || !depthSource) {
+      setDepthRefinementError(
+        "PnP pose, camera calibration, and depth image are required.",
+      );
+      return;
+    }
+
+    const hasDistortion = Object.values(camera.distortion).some(
+      (coefficient) => Math.abs(coefficient) > Number.EPSILON,
+    );
+    if (hasDistortion) {
+      setDepthRefinementError(
+        "Depth refinement currently requires zero distortion coefficients.",
+      );
+      return;
+    }
+
+    const initialPose = pose;
+    const currentDepthSource = depthSource;
+    const runId = depthRefinementRunIdRef.current + 1;
+    depthRefinementRunIdRef.current = runId;
+    setIsDepthRefining(true);
+    setDepthRefinement(null);
+    setDepthRefinementError(null);
+
+    let renderSession: Awaited<
+      ReturnType<typeof createCadDepthRenderSession>
+    > | null = null;
+
+    try {
+      renderSession = await createCadDepthRenderSession(
+        cadModelUrl,
+        camera,
+        currentDepthSource.image.width,
+        currentDepthSource.image.height,
+      );
+
+      const initialCadDepth = renderSession.render(initialPose);
+      const initialStatistics = analyzeDepthResiduals(
+        initialCadDepth,
+        currentDepthSource.image,
+        currentDepthSource.scaleMmPerValue,
+      );
+      const refinedPose = createMaskCentroidRayPose(
+        initialPose,
+        camera,
+        initialStatistics,
+      );
+      const refinedCadDepth = renderSession.render(refinedPose);
+      const refinedStatistics = analyzeDepthResiduals(
+        refinedCadDepth,
+        currentDepthSource.image,
+        currentDepthSource.scaleMmPerValue,
+      );
+
+      if (depthRefinementRunIdRef.current !== runId) {
+        return;
+      }
+
+      setDepthRefinement({
+        deltaZMm: initialStatistics.medianErrorMm,
+        maskCentroid: initialStatistics.maskCentroid,
+        translationOffsetMm: [
+          refinedPose.translation[0] - initialPose.translation[0],
+          refinedPose.translation[1] - initialPose.translation[1],
+          refinedPose.translation[2] - initialPose.translation[2],
+        ],
+        initialStatistics,
+        refinedPose,
+        refinedStatistics,
+      });
+    } catch (error) {
+      if (depthRefinementRunIdRef.current !== runId) {
+        return;
+      }
+      console.error("Failed to refine translation from depth:", error);
+      setDepthRefinementError(
+        error instanceof Error
+          ? error.message
+          : "Failed to refine translation from depth.",
+      );
+    } finally {
+      renderSession?.dispose();
+      if (depthRefinementRunIdRef.current === runId) {
+        setIsDepthRefining(false);
+      }
+    }
   }
 
   return (
@@ -210,10 +347,13 @@ function AnnotationPage() {
           editingCorrespondence={editingCorrespondence}
           editingImageOrigin={editingImageOrigin}
           camera={camera}
-          pose={pose}
+          pose={displayedPose}
           cadModelUrl={cadModelUrl}
           onPointChange={setImagePoint}
-          onImageChange={() => setImagePoint(null)}
+          onImageChange={() => {
+            setImagePoint(null);
+            clearDepthRefinement();
+          }}
         />
 
         <CadViewer
@@ -228,8 +368,9 @@ function AnnotationPage() {
 
         <PointCloudViewer
           camera={camera}
-          pose={pose}
+          pose={displayedPose}
           cadModelUrl={cadModelUrl}
+          onDepthSourceChange={handleDepthSourceChange}
         />
       </div>
       <div className="annotation-toolbar">
@@ -260,10 +401,19 @@ function AnnotationPage() {
           onEditingChange={handleEditingChange}
         />
         <EstimatedPosePanel
-          pose={pose}
-          reprojectionError={reprojectionError}
+          pose={displayedPose}
+          reprojectionError={depthRefinement ? null : reprojectionError}
           pnpError={pnpError}
           isSolving={isSolving}
+        />
+        <DepthTranslationPanel
+          canRefine={Boolean(camera && pose && depthSource && !isSolving)}
+          isRefining={isDepthRefining}
+          depthScaleMm={depthSource?.scaleMmPerValue ?? null}
+          result={depthRefinement}
+          errorMessage={depthRefinementError}
+          onRefine={() => void handleDepthRefinement()}
+          onClear={clearDepthRefinement}
         />
       </div>
     </main>

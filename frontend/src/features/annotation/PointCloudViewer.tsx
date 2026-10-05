@@ -11,6 +11,10 @@ type PointCloudViewerProps = {
   camera: Camera | null;
   pose: Pose | null;
   cadModelUrl: string;
+  onDepthSourceChange: (
+    depthImage: DepthImage | null,
+    depthScaleMm: number,
+  ) => void;
 };
 
 type PointCloudGeometry = {
@@ -170,6 +174,7 @@ function PointCloudViewer({
   camera,
   pose,
   cadModelUrl,
+  onDepthSourceChange,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -191,6 +196,11 @@ function PointCloudViewer({
     () => (depthImage ? calculateDepthStatistics(depthImage) : null),
     [depthImage],
   );
+
+  // 深度補正でも同じ画像とmm/valueを使えるように、親へ現在値を共有する。
+  useEffect(() => {
+    onDepthSourceChange(depthImage, depthScaleMm);
+  }, [depthImage, depthScaleMm, onDepthSourceChange]);
 
   useEffect(() => {
     let isActive = true;
