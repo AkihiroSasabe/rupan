@@ -6,7 +6,7 @@ import type { ChangeEvent } from "react";
 import * as THREE from "three";
 
 // Three.jsで、マウス操作で3Dビューを回転・拡大縮小・移動できるようにする追加機能（addon）
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 
 // Three.jsで、.gltf / .glb 形式の3Dモデル（CADモデルなど）を読み込むための追加機能（addon）
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -18,6 +18,10 @@ import {
 } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 
 import type { Correspondence, Point3 } from "./types";
+import {
+  NavigationCube,
+  type ArcballControlsWithTarget,
+} from "./NavigationCube";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと
@@ -69,7 +73,7 @@ function CadViewer({
   /*
    * Three.js sceneの初期化。
    *
-   * Scene / Camera / Renderer / OrbitControls /
+   * Scene / Camera / Renderer / ArcballControls /
    * GLB / Raycasterなどはここで一度だけ作る。
    */
   // useEffect() の構文
@@ -126,11 +130,21 @@ function CadViewer({
     labelRenderer.domElement.style.pointerEvents = "none";
     container.appendChild(labelRenderer.domElement);
 
-    // Orbit Controls
-    // ドラッグによる回転、ホイールによる拡大縮小などを有効化
-    const controls = new OrbitControls(camera, renderer.domElement);
-    // 操作を止めたあとに少し慣性が残る滑らかな動きにする設定
-    controls.enableDamping = true;
+    // 上下方向を固定しない自由回転・拡大縮小・移動を有効化する。
+    const controls = new ArcballControls(
+      camera,
+      renderer.domElement,
+      scene,
+    ) as ArcballControlsWithTarget;
+    controls.enableFocus = false;
+    // 画面中央に表示される標準ギズモは使わず、右上のNavigationCubeだけを表示する。
+    controls.setGizmosVisible(false);
+    const navigationCube = new NavigationCube(
+      camera,
+      controls,
+      renderer.domElement,
+      container,
+    );
 
     // Light
     // 全方向から当たる環境光。影になる部分が真っ黒になるのを防ぐ
@@ -238,9 +252,9 @@ function CadViewer({
           center.z + distance,
         );
 
-        // OrbitControls が回転の中心にする点。
+        // ArcballControls が回転の中心にする点。
         //   lookAt() だけでも視線方向は決まるが、
-        //   OrbitControls の回転中心も同じ場所にしておかないと、
+        //   ArcballControls の回転中心も同じ場所にしておかないと、
         //   ドラッグ操作時に意図しない点の周りを回転する。
         controls.target.copy(center);
 
@@ -349,7 +363,6 @@ function CadViewer({
     // アニメーションループ
     let animationFrameId: number;
     function animate() {
-      // 慣性付きのOrbitControlsの位置を少し進める
       controls.update();
 
       // カメラと同じ側からCADへ光を当てる。
@@ -359,6 +372,7 @@ function CadViewer({
 
       // 現在のカメラからシーンをCanvasへ描画
       renderer.render(scene, camera);
+      navigationCube.render(renderer);
       // CSS2DRendererで、番号labelを描画
       labelRenderer.render(scene, camera);
 
@@ -401,6 +415,7 @@ function CadViewer({
       // GPUやイベントに関係するリソースを解放
       // JavaScriptではThree.jsのGPUリソースを明示的に dispose(=処分) することが重要
       controls.dispose();
+      navigationCube.dispose();
 
       currentMarkerGeometry.dispose();
       currentMarkerMaterial.dispose();

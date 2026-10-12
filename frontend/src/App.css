@@ -591,6 +591,32 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   height: 100%;
 }
 
+.navigation-cube-controls {
+  position: absolute;
+  top: 118px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+}
+
+.navigation-cube-rotation-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #64748b;
+  border-radius: 4px;
+  background: rgb(15 23 42 / 88%);
+  color: #f8fafc;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.navigation-cube-rotation-button:hover {
+  background: rgb(51 65 85 / 95%);
+}
+
 .cad-point-label {
   width: 22px;
   height: 22px;

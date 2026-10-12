@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import { decodeDepthPng, type DepthImage } from "./depthPng";
 import type { Camera, Pose } from "./types";
+import {
+  NavigationCube,
+  type ArcballControlsWithTarget,
+} from "./NavigationCube";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
@@ -179,7 +183,7 @@ function PointCloudViewer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const renderCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
+  const controlsRef = useRef<ArcballControlsWithTarget | null>(null);
   const pointCloudRef = useRef<THREE.Points | null>(null);
   const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
   const fittedDepthImageRef = useRef<DepthImage | null>(null);
@@ -238,7 +242,7 @@ function PointCloudViewer({
     };
   }, []);
 
-  // Scene、Camera、OrbitControlsは一度だけ作る。
+  // Scene、Camera、ArcballControlsは一度だけ作る。
   // 点群の見た目を更新しても、ユーザーが動かした視点を維持するため。
   useEffect(() => {
     const container = containerRef.current;
@@ -265,8 +269,19 @@ function PointCloudViewer({
     renderer.setSize(width, height);
     container.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(renderCamera, renderer.domElement);
-    controls.enableDamping = true;
+    const controls = new ArcballControls(
+      renderCamera,
+      renderer.domElement,
+      scene,
+    ) as ArcballControlsWithTarget;
+    controls.enableFocus = false;
+    controls.setGizmosVisible(false);
+    const navigationCube = new NavigationCube(
+      renderCamera,
+      controls,
+      renderer.domElement,
+      container,
+    );
 
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.8);
     scene.add(ambientLight);
@@ -296,6 +311,7 @@ function PointCloudViewer({
       directionalLight.position.copy(renderCamera.position);
       directionalLight.target.position.copy(controls.target);
       renderer.render(scene, renderCamera);
+      navigationCube.render(renderer);
       animationFrameId = requestAnimationFrame(animate);
     }
     animate();
@@ -304,6 +320,7 @@ function PointCloudViewer({
       cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
       controls.dispose();
+      navigationCube.dispose();
       removePointCloud(scene, pointCloudRef.current);
       pointMaterialRef.current?.dispose();
       renderer.dispose();
@@ -321,7 +338,7 @@ function PointCloudViewer({
   }, []);
 
   // 深度画像、カメラ、Strideの変更時だけ点群Geometryを入れ替える。
-  // OrbitControlsは作り直さないため、現在の視点は変わらない。
+  // ArcballControlsは作り直さないため、現在の視点は変わらない。
   useEffect(() => {
     const scene = sceneRef.current;
     const renderCamera = renderCameraRef.current;
