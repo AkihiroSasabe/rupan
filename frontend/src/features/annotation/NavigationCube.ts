@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
+import type { ViewerCamera } from "./viewerProjection";
 
 const CUBE_SIZE = 104;
 const CUBE_MARGIN = 10;
@@ -15,7 +16,7 @@ export type ArcballControlsWithTarget = ArcballControls & {
  * ViewHelper と同じく、メインの renderer に小さな viewport を一時的に設定して描画する。
  */
 export class NavigationCube {
-  private readonly mainCamera: THREE.PerspectiveCamera;
+  private mainCamera: ViewerCamera;
   private readonly controls: ArcballControlsWithTarget;
   private readonly domElement: HTMLCanvasElement;
   private readonly scene = new THREE.Scene();
@@ -40,7 +41,7 @@ export class NavigationCube {
   private readonly onCanvasClick: (event: MouseEvent) => void;
 
   constructor(
-    mainCamera: THREE.PerspectiveCamera,
+    mainCamera: ViewerCamera,
     controls: ArcballControlsWithTarget,
     domElement: HTMLCanvasElement,
     container: HTMLElement,
@@ -102,6 +103,10 @@ export class NavigationCube {
     // capture phase で処理し、ArcballControls や CAD の点選択へ渡さない。
     domElement.addEventListener("pointerdown", this.onCanvasPointerDown, true);
     domElement.addEventListener("click", this.onCanvasClick, true);
+  }
+
+  setMainCamera(camera: ViewerCamera) {
+    this.mainCamera = camera;
   }
 
   render(renderer: THREE.WebGLRenderer) {

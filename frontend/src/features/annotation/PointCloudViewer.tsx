@@ -10,6 +10,14 @@ import {
   NavigationCube,
   type ArcballControlsWithTarget,
 } from "./NavigationCube";
+import {
+  copyViewerCameraView,
+  createViewerCamera,
+  fitOrthographicCamera,
+  resizeViewerCamera,
+  type ProjectionType,
+  type ViewerCamera,
+} from "./viewerProjection";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
@@ -182,8 +190,11 @@ function PointCloudViewer({
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const renderCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const renderCameraRef = useRef<ViewerCamera | null>(null);
+  const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthographicCameraRef = useRef<THREE.OrthographicCamera | null>(null);
   const controlsRef = useRef<ArcballControlsWithTarget | null>(null);
+  const navigationCubeRef = useRef<NavigationCube | null>(null);
   const pointCloudRef = useRef<THREE.Points | null>(null);
   const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
   const fittedDepthImageRef = useRef<DepthImage | null>(null);
@@ -196,6 +207,8 @@ function PointCloudViewer({
   const [pointCount, setPointCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [projectionType, setProjectionType] =
+    useState<ProjectionType>("orthographic");
   const depthStatistics = useMemo(
     () => (depthImage ? calculateDepthStatistics(depthImage) : null),
     [depthImage],
@@ -255,12 +268,21 @@ function PointCloudViewer({
 
     const width = Math.max(container.clientWidth, 1);
     const height = Math.max(container.clientHeight, 1);
-    const renderCamera = new THREE.PerspectiveCamera(
-      45,
-      width / height,
+    const perspectiveCamera = createViewerCamera(
+      "perspective",
+      width,
+      height,
       0.1,
       10000,
-    );
+    ) as THREE.PerspectiveCamera;
+    const orthographicCamera = createViewerCamera(
+      "orthographic",
+      width,
+      height,
+      0.1,
+      10000,
+    ) as THREE.OrthographicCamera;
+    const renderCamera = orthographicCamera;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     // CSS上の表示サイズも親要素に合わせる。
@@ -275,6 +297,8 @@ function PointCloudViewer({
       scene,
     ) as ArcballControlsWithTarget;
     controls.enableFocus = false;
+    // ドラッグ終了後に惰性で回転しないよう、回転アニメーションを無効にする。
+    controls.enableAnimations = false;
     controls.setGizmosVisible(false);
     const navigationCube = new NavigationCube(
       renderCamera,
@@ -291,7 +315,10 @@ function PointCloudViewer({
 
     sceneRef.current = scene;
     renderCameraRef.current = renderCamera;
+    perspectiveCameraRef.current = perspectiveCamera;
+    orthographicCameraRef.current = orthographicCamera;
     controlsRef.current = controls;
+    navigationCubeRef.current = navigationCube;
 
     const resizeObserver = new ResizeObserver(() => {
       const nextWidth = container.clientWidth;
@@ -299,8 +326,8 @@ function PointCloudViewer({
       if (nextWidth === 0 || nextHeight === 0) {
         return;
       }
-      renderCamera.aspect = nextWidth / nextHeight;
-      renderCamera.updateProjectionMatrix();
+      resizeViewerCamera(perspectiveCamera, nextWidth, nextHeight);
+      resizeViewerCamera(orthographicCamera, nextWidth, nextHeight);
       renderer.setSize(nextWidth, nextHeight);
     });
     resizeObserver.observe(container);
@@ -308,9 +335,14 @@ function PointCloudViewer({
     let animationFrameId: number;
     function animate() {
       controls.update();
-      directionalLight.position.copy(renderCamera.position);
+      const activeCamera = renderCameraRef.current;
+      if (!activeCamera) {
+        animationFrameId = requestAnimationFrame(animate);
+        return;
+      }
+      directionalLight.position.copy(activeCamera.position);
       directionalLight.target.position.copy(controls.target);
-      renderer.render(scene, renderCamera);
+      renderer.render(scene, activeCamera);
       navigationCube.render(renderer);
       animationFrameId = requestAnimationFrame(animate);
     }
@@ -330,12 +362,51 @@ function PointCloudViewer({
 
       sceneRef.current = null;
       renderCameraRef.current = null;
+      perspectiveCameraRef.current = null;
+      orthographicCameraRef.current = null;
       controlsRef.current = null;
+      navigationCubeRef.current = null;
       pointCloudRef.current = null;
       pointMaterialRef.current = null;
       fittedDepthImageRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const currentCamera = renderCameraRef.current;
+    const controls = controlsRef.current;
+    const navigationCube = navigationCubeRef.current;
+    const container = containerRef.current;
+    const nextCamera =
+      projectionType === "orthographic"
+        ? orthographicCameraRef.current
+        : perspectiveCameraRef.current;
+
+    if (
+      !currentCamera ||
+      !controls ||
+      !navigationCube ||
+      !container ||
+      !nextCamera
+    ) {
+      return;
+    }
+    if (currentCamera === nextCamera) {
+      return;
+    }
+
+    copyViewerCameraView(
+      currentCamera,
+      nextCamera,
+      controls.target,
+      Math.max(container.clientWidth, 1),
+      Math.max(container.clientHeight, 1),
+    );
+    renderCameraRef.current = nextCamera;
+    controls.setCamera(nextCamera);
+    controls.setGizmosVisible(false);
+    navigationCube.setMainCamera(nextCamera);
+  }, [projectionType]);
 
   // 深度画像、カメラ、Strideの変更時だけ点群Geometryを入れ替える。
   // ArcballControlsは作り直さないため、現在の視点は変わらない。
@@ -388,7 +459,20 @@ function PointCloudViewer({
         );
         controls.target.copy(center);
         renderCamera.lookAt(center);
-        controls.update();
+        if (renderCamera instanceof THREE.OrthographicCamera) {
+          const container = containerRef.current;
+          if (container) {
+            fitOrthographicCamera(
+              renderCamera,
+              size,
+              Math.max(container.clientWidth, 1),
+              Math.max(container.clientHeight, 1),
+            );
+          }
+        }
+        // 自動配置後のカメラ状態とトラックボール半径を操作系へ反映する。
+        controls.setCamera(renderCamera);
+        controls.setGizmosVisible(false);
         fittedDepthImageRef.current = depthImage;
       }
     }
@@ -571,6 +655,18 @@ function PointCloudViewer({
               <option value={3}>3 px</option>
               <option value={4}>4 px</option>
               <option value={6}>6 px</option>
+            </select>
+          </label>
+          <label className="projection-control">
+            投影
+            <select
+              value={projectionType}
+              onChange={(event) =>
+                setProjectionType(event.target.value as ProjectionType)
+              }
+            >
+              <option value="orthographic">平行</option>
+              <option value="perspective">透視</option>
             </select>
           </label>
           <label className="point-cloud-control">

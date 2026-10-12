@@ -22,6 +22,14 @@ import {
   NavigationCube,
   type ArcballControlsWithTarget,
 } from "./NavigationCube";
+import {
+  copyViewerCameraView,
+  createViewerCamera,
+  fitOrthographicCamera,
+  resizeViewerCamera,
+  type ProjectionType,
+  type ViewerCamera,
+} from "./viewerProjection";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと
@@ -63,6 +71,13 @@ function CadViewer({
   const markerGroupRef = useRef<THREE.Group | null>(null);
 
   const currentMarkerRef = useRef<THREE.Mesh | null>(null);
+  const renderCameraRef = useRef<ViewerCamera | null>(null);
+  const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthographicCameraRef = useRef<THREE.OrthographicCamera | null>(null);
+  const controlsRef = useRef<ArcballControlsWithTarget | null>(null);
+  const navigationCubeRef = useRef<NavigationCube | null>(null);
+  const [projectionType, setProjectionType] =
+    useState<ProjectionType>("orthographic");
 
   // markerの大きさ調整用
   const modelSizeRef = useRef<number>(1);
@@ -101,13 +116,24 @@ function CadViewer({
     scene.background = new THREE.Color(0x111827);
     const width = container.clientWidth;
     const height = container.clientHeight;
-    // 透視投影カメラ (遠近感のあるカメラ)
-    const camera = new THREE.PerspectiveCamera(
-      45, // fov: 視野角（度）
-      width / height, // aspect: アスペクト比
-      0.001, // near: 描画する最短距離
-      1000, // far: 描画する最長距離
-    );
+    const perspectiveCamera = createViewerCamera(
+      "perspective",
+      width,
+      height,
+      0.001,
+      1000,
+    ) as THREE.PerspectiveCamera;
+    const orthographicCamera = createViewerCamera(
+      "orthographic",
+      width,
+      height,
+      0.001,
+      1000,
+    ) as THREE.OrthographicCamera;
+    const camera = orthographicCamera;
+    perspectiveCameraRef.current = perspectiveCamera;
+    orthographicCameraRef.current = orthographicCamera;
+    renderCameraRef.current = camera;
 
     // WebGL Renderer
     // 3D 空間を Canvas に描画する役割
@@ -137,14 +163,18 @@ function CadViewer({
       scene,
     ) as ArcballControlsWithTarget;
     controls.enableFocus = false;
+    // ドラッグ終了後に惰性で回転しないよう、回転アニメーションを無効にする。
+    controls.enableAnimations = false;
     // 画面中央に表示される標準ギズモは使わず、右上のNavigationCubeだけを表示する。
     controls.setGizmosVisible(false);
+    controlsRef.current = controls;
     const navigationCube = new NavigationCube(
       camera,
       controls,
       renderer.domElement,
       container,
     );
+    navigationCubeRef.current = navigationCube;
 
     // Light
     // 全方向から当たる環境光。影になる部分が真っ黒になるのを防ぐ
@@ -246,7 +276,11 @@ function CadViewer({
         // AABBの最大辺の 2.5 倍をカメラとの距離と設定
         const distance = maxSize * 2.5;
 
-        camera.position.set(
+        const renderCamera = renderCameraRef.current;
+        if (!renderCamera) {
+          return;
+        }
+        renderCamera.position.set(
           center.x + distance,
           center.y + distance,
           center.z + distance,
@@ -259,10 +293,15 @@ function CadViewer({
         controls.target.copy(center);
 
         // カメラをモデル中心へ向ける
-        camera.lookAt(center);
+        renderCamera.lookAt(center);
+        if (renderCamera instanceof THREE.OrthographicCamera) {
+          fitOrthographicCamera(renderCamera, size, width, height);
+        }
 
-        // 変更したカメラ・ターゲット情報を操作系へ反映
-        controls.update();
+        // 自動配置後のカメラ状態とトラックボール半径を操作系へ反映する。
+        // update() だけでは、注視点が初期値と同じ場合に半径が更新されない。
+        controls.setCamera(renderCamera);
+        controls.setGizmosVisible(false);
 
         // 原点に XYZ 軸を表示
         const axes = new THREE.AxesHelper(maxSize * 0.5);
@@ -314,7 +353,11 @@ function CadViewer({
       pointer.y = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
 
       // NDC座標と現在のカメラ姿勢から、「カメラからクリック箇所へ伸びる3Dレイ」を作成
-      raycaster.setFromCamera(pointer, camera);
+      const renderCamera = renderCameraRef.current;
+      if (!renderCamera) {
+        return;
+      }
+      raycaster.setFromCamera(pointer, renderCamera);
 
       const intersections = raycaster.intersectObject(
         model,
@@ -367,14 +410,19 @@ function CadViewer({
 
       // カメラと同じ側からCADへ光を当てる。
       // これにより、どの方向へ回転しても手前側の面と縁を確認しやすくする。
-      directionalLight.position.copy(camera.position);
+      const renderCamera = renderCameraRef.current;
+      if (!renderCamera) {
+        animationFrameId = requestAnimationFrame(animate);
+        return;
+      }
+      directionalLight.position.copy(renderCamera.position);
       directionalLight.target.position.copy(controls.target);
 
       // 現在のカメラからシーンをCanvasへ描画
-      renderer.render(scene, camera);
+      renderer.render(scene, renderCamera);
       navigationCube.render(renderer);
       // CSS2DRendererで、番号labelを描画
-      labelRenderer.render(scene, camera);
+      labelRenderer.render(scene, renderCamera);
 
       // ブラウザの次の描画タイミングで、もう一度 animate を呼ぶ予約
       // おおむね 60 FPS
@@ -390,8 +438,8 @@ function CadViewer({
       if (newWidth === 0 || newHeight === 0) {
         return;
       }
-      camera.aspect = newWidth / newHeight;
-      camera.updateProjectionMatrix();
+      resizeViewerCamera(perspectiveCamera, newWidth, newHeight);
+      resizeViewerCamera(orthographicCamera, newWidth, newHeight);
       renderer.setSize(newWidth, newHeight);
       labelRenderer.setSize(newWidth, newHeight);
     }
@@ -435,6 +483,11 @@ function CadViewer({
       modelRef.current = null;
       markerGroupRef.current = null;
       currentMarkerRef.current = null;
+      renderCameraRef.current = null;
+      perspectiveCameraRef.current = null;
+      orthographicCameraRef.current = null;
+      controlsRef.current = null;
+      navigationCubeRef.current = null;
       setCadBounds(null);
 
       if (container.contains(renderer.domElement)) {
@@ -447,6 +500,42 @@ function CadViewer({
       }
     };
   }, [cadModelUrl, onPointChange]);
+
+  useEffect(() => {
+    const currentCamera = renderCameraRef.current;
+    const controls = controlsRef.current;
+    const navigationCube = navigationCubeRef.current;
+    const container = containerRef.current;
+    const nextCamera =
+      projectionType === "orthographic"
+        ? orthographicCameraRef.current
+        : perspectiveCameraRef.current;
+
+    if (
+      !currentCamera ||
+      !controls ||
+      !navigationCube ||
+      !container ||
+      !nextCamera
+    ) {
+      return;
+    }
+    if (currentCamera === nextCamera) {
+      return;
+    }
+
+    copyViewerCameraView(
+      currentCamera,
+      nextCamera,
+      controls.target,
+      Math.max(container.clientWidth, 1),
+      Math.max(container.clientHeight, 1),
+    );
+    renderCameraRef.current = nextCamera;
+    controls.setCamera(nextCamera);
+    controls.setGizmosVisible(false);
+    navigationCube.setMainCamera(nextCamera);
+  }, [projectionType]);
 
   // ファイル選択欄からGLB形式のCADを選んだとき、親コンポーネントへ渡す。
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -604,6 +693,18 @@ function CadViewer({
 
         <div>
           <p className="image-file-name">{cadFileName}</p>
+          <label className="projection-control">
+            投影
+            <select
+              value={projectionType}
+              onChange={(event) =>
+                setProjectionType(event.target.value as ProjectionType)
+              }
+            >
+              <option value="orthographic">平行</option>
+              <option value="perspective">透視</option>
+            </select>
+          </label>
           <label className="file-button">
             Open CAD
             <input

@@ -401,6 +401,7 @@
 }
 
 .point-cloud-control select,
+.projection-control select,
 .depth-scale-input {
   min-width: 0;
   padding: 3px 4px;
@@ -408,6 +409,15 @@
   border-radius: 4px;
   background: white;
   font: inherit;
+}
+
+.projection-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .depth-scale-input {
