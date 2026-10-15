@@ -5,6 +5,7 @@ import type { ViewerCamera } from "./viewerProjection";
 const CUBE_SIZE = 104;
 const CUBE_MARGIN = 10;
 const EDGE_THRESHOLD = 0.58;
+const AXIS_ALIGNMENT_EPSILON = 1e-6;
 
 // 現在使用中の Three.js 実装は target を公開しているが、型定義にはまだ載っていない。
 export type ArcballControlsWithTarget = ArcballControls & {
@@ -39,6 +40,7 @@ export class NavigationCube {
   private readonly rotateRightButton: HTMLButtonElement;
   private readonly onCanvasPointerDown: (event: PointerEvent) => void;
   private readonly onCanvasClick: (event: MouseEvent) => void;
+  private readonly onControlsChange: () => void;
 
   constructor(
     mainCamera: ViewerCamera,
@@ -50,6 +52,11 @@ export class NavigationCube {
     this.controls = controls;
     this.domElement = domElement;
     this.camera.position.set(0, 0, 4);
+
+    this.onControlsChange = () => {
+      this.restoreCameraUpFromOrientation();
+    };
+    this.controls.addEventListener("change", this.onControlsChange);
 
     const geometry = new THREE.BoxGeometry(1.7, 1.7, 1.7);
     const materials = [
@@ -107,6 +114,7 @@ export class NavigationCube {
 
   setMainCamera(camera: ViewerCamera) {
     this.mainCamera = camera;
+    this.restoreCameraUpFromOrientation();
   }
 
   render(renderer: THREE.WebGLRenderer) {
@@ -137,6 +145,7 @@ export class NavigationCube {
       true,
     );
     this.domElement.removeEventListener("click", this.onCanvasClick, true);
+    this.controls.removeEventListener("change", this.onControlsChange);
     this.cube.geometry.dispose();
     this.cube.material.forEach((material) => material.dispose());
     this.cube.children.forEach((child) => {
@@ -236,13 +245,83 @@ export class NavigationCube {
   }
 
   private moveToDirection(direction: THREE.Vector3) {
+    // `camera.up` は lookAt() に渡す基準値なので、カメラ回転から実際の画面上方向を取得する。
+    const previousScreenUp = this.getScreenUpDirection();
+    const nextScreenUp = this.getNextScreenUpDirection(
+      direction,
+      previousScreenUp,
+    );
     const distance = this.mainCamera.position.distanceTo(this.controls.target);
     this.mainCamera.position
       .copy(this.controls.target)
       .addScaledVector(direction, distance);
-    this.mainCamera.up.set(0, 1, 0);
+    this.mainCamera.up.copy(nextScreenUp);
     this.mainCamera.lookAt(this.controls.target);
     this.syncControls();
+  }
+
+  private getScreenUpDirection() {
+    this.mainCamera.updateMatrixWorld();
+    return new THREE.Vector3(0, 1, 0)
+      .applyQuaternion(
+        this.mainCamera.getWorldQuaternion(new THREE.Quaternion()),
+      )
+      .normalize();
+  }
+
+  private restoreCameraUpFromOrientation() {
+    // ArcballControls は独自の計算で camera.up を更新するため、
+    // クォータニオンが示す実際の画面上方向へ戻し、視線との平行を防ぐ。
+    this.mainCamera.up.copy(this.getScreenUpDirection());
+  }
+
+  private getNextScreenUpDirection(
+    direction: THREE.Vector3,
+    previousScreenUp: THREE.Vector3,
+  ) {
+    const worldAxisCandidates = [
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(-1, 0, 0),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 0, -1),
+    ].filter(
+      (candidate) =>
+        Math.abs(candidate.dot(direction)) < AXIS_ALIGNMENT_EPSILON,
+    );
+
+    // 面を選んだ場合は、視線に直交する世界座標の4軸方向だけから選ぶ。
+    if (worldAxisCandidates.length === 4) {
+      return worldAxisCandidates.reduce((closestCandidate, candidate) =>
+        candidate.dot(previousScreenUp) > closestCandidate.dot(previousScreenUp)
+          ? candidate
+          : closestCandidate,
+      );
+    }
+
+    // 辺・角を選んだ場合は、前の画面上方向を新しい視線に直交する平面へ写す。
+    const projectedUp = previousScreenUp
+      .clone()
+      .addScaledVector(direction, -previousScreenUp.dot(direction));
+    if (projectedUp.lengthSq() > AXIS_ALIGNMENT_EPSILON) {
+      return projectedUp.normalize();
+    }
+
+    // 前の画面上方向が新しい視線と平行な場合は、最も平行でない世界軸を使う。
+    const fallbackAxis = [
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0, 0, 1),
+    ].reduce((leastParallelAxis, candidate) =>
+      Math.abs(candidate.dot(direction)) <
+      Math.abs(leastParallelAxis.dot(direction))
+        ? candidate
+        : leastParallelAxis,
+    );
+    return fallbackAxis
+      .addScaledVector(direction, -fallbackAxis.dot(direction))
+      .normalize();
   }
 
   private rotateAroundViewAxis(angle: number) {
