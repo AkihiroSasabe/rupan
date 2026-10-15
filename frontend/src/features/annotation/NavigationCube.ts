@@ -35,7 +35,7 @@ export class NavigationCube {
   >;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private readonly labelTextures: THREE.CanvasTexture[] = [];
+  private readonly faceTextures: THREE.CanvasTexture[] = [];
   private readonly rotateLeftButton: HTMLButtonElement;
   private readonly rotateRightButton: HTMLButtonElement;
   private readonly onCanvasPointerDown: (event: PointerEvent) => void;
@@ -59,21 +59,17 @@ export class NavigationCube {
     this.controls.addEventListener("change", this.onControlsChange);
 
     const geometry = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+    // 文字をスプライトとして浮かせず、各面のテクスチャへ直接描く。
+    // BoxGeometry の material 配列は +X, -X, +Y, -Y, +Z, -Z の順序。
     const materials = [
-      new THREE.MeshBasicMaterial({ color: 0xef4444 }),
-      new THREE.MeshBasicMaterial({ color: 0x991b1b }),
-      new THREE.MeshBasicMaterial({ color: 0x22c55e }),
-      new THREE.MeshBasicMaterial({ color: 0x166534 }),
-      new THREE.MeshBasicMaterial({ color: 0x3b82f6 }),
-      new THREE.MeshBasicMaterial({ color: 0x1d4ed8 }),
+      this.createFaceMaterial("+X", "#ef4444"),
+      this.createFaceMaterial("−X", "#991b1b"),
+      this.createFaceMaterial("+Y", "#22c55e"),
+      this.createFaceMaterial("−Y", "#166534"),
+      this.createFaceMaterial("+Z", "#3b82f6"),
+      this.createFaceMaterial("−Z", "#1d4ed8"),
     ];
     this.cube = new THREE.Mesh(geometry, materials);
-    this.addAxisLabel("+X", new THREE.Vector3(0.88, 0, 0));
-    this.addAxisLabel("−X", new THREE.Vector3(-0.88, 0, 0));
-    this.addAxisLabel("+Y", new THREE.Vector3(0, 0.88, 0));
-    this.addAxisLabel("−Y", new THREE.Vector3(0, -0.88, 0));
-    this.addAxisLabel("+Z", new THREE.Vector3(0, 0, 0.88));
-    this.addAxisLabel("−Z", new THREE.Vector3(0, 0, -0.88));
     this.scene.add(this.cube);
 
     const controlsElement = document.createElement("div");
@@ -148,12 +144,7 @@ export class NavigationCube {
     this.controls.removeEventListener("change", this.onControlsChange);
     this.cube.geometry.dispose();
     this.cube.material.forEach((material) => material.dispose());
-    this.cube.children.forEach((child) => {
-      if (child instanceof THREE.Sprite) {
-        child.material.dispose();
-      }
-    });
-    this.labelTextures.forEach((texture) => texture.dispose());
+    this.faceTextures.forEach((texture) => texture.dispose());
     this.rotateLeftButton.parentElement?.remove();
   }
 
@@ -176,34 +167,29 @@ export class NavigationCube {
     return button;
   }
 
-  private addAxisLabel(text: string, position: THREE.Vector3) {
+  private createFaceMaterial(text: string, backgroundColor: string) {
     const canvas = document.createElement("canvas");
-    canvas.width = 96;
-    canvas.height = 64;
+    canvas.width = 256;
+    canvas.height = 256;
     const context = canvas.getContext("2d");
     if (!context) {
-      return;
+      return new THREE.MeshBasicMaterial({ color: backgroundColor });
     }
-    context.fillStyle = "rgba(15, 23, 42, 0.82)";
+
+    context.fillStyle = backgroundColor;
     context.fillRect(0, 0, canvas.width, canvas.height);
+    context.strokeStyle = "rgba(255, 255, 255, 0.38)";
+    context.lineWidth = 6;
+    context.strokeRect(3, 3, canvas.width - 6, canvas.height - 6);
     context.fillStyle = "#ffffff";
-    context.font = "bold 30px sans-serif";
+    context.font = "bold 78px sans-serif";
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillText(text, canvas.width / 2, canvas.height / 2);
 
     const texture = new THREE.CanvasTexture(canvas);
-    this.labelTextures.push(texture);
-    const label = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: texture,
-        transparent: true,
-        depthTest: false,
-      }),
-    );
-    label.position.copy(position);
-    label.scale.set(0.55, 0.37, 1);
-    this.cube.add(label);
+    this.faceTextures.push(texture);
+    return new THREE.MeshBasicMaterial({ map: texture });
   }
 
   private isInsideCube(clientX: number, clientY: number) {
