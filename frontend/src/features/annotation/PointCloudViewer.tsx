@@ -555,6 +555,50 @@ function PointCloudViewer({
 
         loadedCad = gltf.scene;
         poseRoot.add(loadedCad);
+
+        // poseRoot には matrixAutoUpdate を無効にしたPnP変換を設定しているため、
+        // バウンディングボックスを求める前に子要素までのワールド行列を明示的に更新する。
+        poseRoot.updateMatrixWorld(true);
+
+        // 読み込んだCADの全Meshを対象に、PnP姿勢を反映したワールド座標系で
+        // 軸に平行なバウンディングボックスを作る。CADファイルの原点は形状中心とは
+        // 限らないため、原点ではなくこのバウンディングボックスの中心を使う。
+        const cadBounds = new THREE.Box3().setFromObject(loadedCad, true);
+
+        // CADにMeshがなければバウンディングボックスは空になるので、
+        // その場合は不正な中心座標をカメラ操作へ渡さず何もしない。
+        if (!cadBounds.isEmpty()) {
+          // 非同期のCAD読み込み中にViewerが破棄されている可能性があるため、
+          // 現在有効な操作コントロールと描画カメラをrefから取り直す。
+          const controls = controlsRef.current;
+          const renderCamera = renderCameraRef.current;
+          if (controls && renderCamera) {
+            // CADのバウンディングボックス中心を、新しい注視点として取得する。
+            const cadCenter = cadBounds.getCenter(new THREE.Vector3());
+
+            // 現在の注視点からCAD中心までの平行移動量を求める。
+            // カメラにもこの量を加えると、視線方向と注視点までの距離を変えずに
+            // 画面中心だけをCAD中心へ移せる。
+            const targetOffset = cadCenter.clone().sub(controls.target);
+
+            // カメラを注視点と同じ量だけ平行移動する。
+            renderCamera.position.add(targetOffset);
+
+            // ナビゲーションキューブおよびArcballControlsが回転の中心として使う
+            // 注視点を、CADのバウンディングボックス中心へ更新する。
+            controls.target.copy(cadCenter);
+
+            // カメラが新しい注視点を正確に向くよう、向きを再計算する。
+            renderCamera.lookAt(cadCenter);
+
+            // 更新したカメラ行列を反映し、ArcballControls内部の操作状態も同期する。
+            renderCamera.updateMatrix();
+            controls.setCamera(renderCamera);
+
+            // 操作ギズモは従来どおり画面に表示しない。
+            controls.setGizmosVisible(false);
+          }
+        }
       },
       undefined,
       (error) => {
