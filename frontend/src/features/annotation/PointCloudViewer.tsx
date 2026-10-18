@@ -18,6 +18,10 @@ import {
   type ProjectionType,
   type ViewerCamera,
 } from "./viewerProjection";
+import {
+  poseToThreeMatrix,
+  ScreenSpacePoseGizmo,
+} from "./ScreenSpacePoseGizmo";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
@@ -27,6 +31,9 @@ type PointCloudViewerProps = {
     depthImage: DepthImage | null,
     depthScaleMm: number,
   ) => void;
+  onPoseChange: (pose: Pose) => void;
+  isPoseAdjusted: boolean;
+  onRestorePnp: () => void;
 };
 
 type PointCloudGeometry = {
@@ -182,14 +189,55 @@ function formatDepthMm(depthValue: number, depthScaleMm: number): string {
   });
 }
 
+function getCadWorldCenter(poseRoot: THREE.Group, localCenter: THREE.Vector3) {
+  poseRoot.updateMatrixWorld(true);
+  return localCenter.clone().applyMatrix4(poseRoot.matrixWorld);
+}
+
+function centerViewerOnCad(
+  poseRoot: THREE.Group,
+  localCenter: THREE.Vector3,
+  controls: ArcballControlsWithTarget,
+  renderCamera: ViewerCamera,
+) {
+  const cadCenter = getCadWorldCenter(poseRoot, localCenter);
+  const targetOffset = cadCenter.clone().sub(controls.target);
+
+  // 視線方向と注視点までの距離を保ったまま、CAD中心を画面中央へ移す。
+  renderCamera.position.add(targetOffset);
+  controls.target.copy(cadCenter);
+  renderCamera.lookAt(cadCenter);
+  renderCamera.updateMatrix();
+  controls.setCamera(renderCamera);
+  controls.setGizmosVisible(false);
+}
+
+function syncControlsTargetToCad(
+  poseRoot: THREE.Group,
+  localCenter: THREE.Vector3,
+  controls: ArcballControlsWithTarget,
+) {
+  const cadCenter = getCadWorldCenter(poseRoot, localCenter);
+
+  // NavigationCubeはCADのbboxを直接参照せず、controls.targetを注視点に使う。
+  // 姿勢変更後のCAD中心だけをtargetへ同期し、カメラ位置と向きは維持する。
+  // ここでcenterViewerOnCadを呼ぶと、並進したCADをカメラが追いかけてしまい、
+  // ユーザーにはドラッグ移動が打ち消されたように見えるため分離している。
+  controls.target.copy(cadCenter);
+}
+
 function PointCloudViewer({
   camera,
   pose,
   cadModelUrl,
   onDepthSourceChange,
+  onPoseChange,
+  isPoseAdjusted,
+  onRestorePnp,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const renderCameraRef = useRef<ViewerCamera | null>(null);
   const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const orthographicCameraRef = useRef<THREE.OrthographicCamera | null>(null);
@@ -198,6 +246,12 @@ function PointCloudViewer({
   const pointCloudRef = useRef<THREE.Points | null>(null);
   const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
   const fittedDepthImageRef = useRef<DepthImage | null>(null);
+  const poseRootRef = useRef<THREE.Group | null>(null);
+  const cadLocalCenterRef = useRef<THREE.Vector3 | null>(null);
+  const poseGizmoRef = useRef<ScreenSpacePoseGizmo | null>(null);
+  const poseRef = useRef(pose);
+  const onPoseChangeRef = useRef(onPoseChange);
+  const hasCenteredCadRef = useRef(false);
   const [depthImage, setDepthImage] = useState<DepthImage | null>(null);
   const [depthFileName, setDepthFileName] = useState(DEFAULT_DEPTH_FILE_NAME);
   const [depthScaleMm, setDepthScaleMm] = useState(0.1);
@@ -213,6 +267,9 @@ function PointCloudViewer({
     () => (depthImage ? calculateDepthStatistics(depthImage) : null),
     [depthImage],
   );
+
+  poseRef.current = pose;
+  onPoseChangeRef.current = onPoseChange;
 
   // 深度補正でも同じ画像とmm/valueを使えるように、親へ現在値を共有する。
   useEffect(() => {
@@ -314,6 +371,7 @@ function PointCloudViewer({
     scene.add(directionalLight.target);
 
     sceneRef.current = scene;
+    rendererRef.current = renderer;
     renderCameraRef.current = renderCamera;
     perspectiveCameraRef.current = perspectiveCamera;
     orthographicCameraRef.current = orthographicCamera;
@@ -342,6 +400,7 @@ function PointCloudViewer({
       }
       directionalLight.position.copy(activeCamera.position);
       directionalLight.target.position.copy(controls.target);
+      poseGizmoRef.current?.update(activeCamera);
       renderer.render(scene, activeCamera);
       navigationCube.render(renderer);
       animationFrameId = requestAnimationFrame(animate);
@@ -361,6 +420,7 @@ function PointCloudViewer({
       }
 
       sceneRef.current = null;
+      rendererRef.current = null;
       renderCameraRef.current = null;
       perspectiveCameraRef.current = null;
       orthographicCameraRef.current = null;
@@ -489,39 +549,27 @@ function PointCloudViewer({
     pointMaterial.needsUpdate = true;
   }, [pointSize]);
 
-  // PnP姿勢が変わったときだけ、CAD overlayを置き換える。
+  // CADはURLが変わったときだけ読み込む。姿勢変更中にGLBを再読込しない。
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || !pose) {
+    const renderer = rendererRef.current;
+    const controls = controlsRef.current;
+    if (!scene || !renderer || !controls) {
       return;
     }
 
     const poseRoot = new THREE.Group();
     poseRoot.matrixAutoUpdate = false;
-    const R = pose.rotationMatrix;
-    const t = pose.translation;
-
-    // CadOverlayと同じ変換で、PnPのCADを点群と共通のカメラ座標系に置く。
-    poseRoot.matrix.set(
-      R[0][0],
-      R[0][1],
-      R[0][2],
-      t[0],
-      -R[1][0],
-      -R[1][1],
-      -R[1][2],
-      -t[1],
-      -R[2][0],
-      -R[2][1],
-      -R[2][2],
-      -t[2],
-      0,
-      0,
-      0,
-      1,
-    );
+    const currentPose = poseRef.current;
+    if (currentPose) {
+      poseRoot.matrix.copy(poseToThreeMatrix(currentPose));
+    }
+    poseRoot.visible = Boolean(currentPose);
     poseRoot.matrixWorldNeedsUpdate = true;
     scene.add(poseRoot);
+    poseRootRef.current = poseRoot;
+    cadLocalCenterRef.current = null;
+    hasCenteredCadRef.current = false;
 
     let loadedCad: THREE.Object3D | null = null;
     let isActive = true;
@@ -553,51 +601,37 @@ function PointCloudViewer({
             : overlayMaterials[0];
         });
 
+        // poseRootを親にする前に、CAD内で固定されたbbox中心を一度だけ求める。
+        // ワールドAABB中心を毎回求めると、形状によっては回転中に中心が動いてしまう。
+        gltf.scene.updateMatrixWorld(true);
+        const localBounds = new THREE.Box3().setFromObject(gltf.scene, true);
+        if (localBounds.isEmpty()) {
+          console.error("Point-cloud CAD has no mesh bounds.");
+          disposeObject(gltf.scene);
+          return;
+        }
+
+        const localCenter = localBounds.getCenter(new THREE.Vector3());
         loadedCad = gltf.scene;
         poseRoot.add(loadedCad);
+        cadLocalCenterRef.current = localCenter;
 
-        // poseRoot には matrixAutoUpdate を無効にしたPnP変換を設定しているため、
-        // バウンディングボックスを求める前に子要素までのワールド行列を明示的に更新する。
-        poseRoot.updateMatrixWorld(true);
+        const gizmo = new ScreenSpacePoseGizmo({
+          scene,
+          domElement: renderer.domElement,
+          controls,
+          getCamera: () => renderCameraRef.current,
+          poseRoot,
+          localCenter,
+          onPoseChange: (nextPose) => onPoseChangeRef.current(nextPose),
+        });
+        gizmo.setEnabled(poseRoot.visible);
+        poseGizmoRef.current = gizmo;
 
-        // 読み込んだCADの全Meshを対象に、PnP姿勢を反映したワールド座標系で
-        // 軸に平行なバウンディングボックスを作る。CADファイルの原点は形状中心とは
-        // 限らないため、原点ではなくこのバウンディングボックスの中心を使う。
-        const cadBounds = new THREE.Box3().setFromObject(loadedCad, true);
-
-        // CADにMeshがなければバウンディングボックスは空になるので、
-        // その場合は不正な中心座標をカメラ操作へ渡さず何もしない。
-        if (!cadBounds.isEmpty()) {
-          // 非同期のCAD読み込み中にViewerが破棄されている可能性があるため、
-          // 現在有効な操作コントロールと描画カメラをrefから取り直す。
-          const controls = controlsRef.current;
-          const renderCamera = renderCameraRef.current;
-          if (controls && renderCamera) {
-            // CADのバウンディングボックス中心を、新しい注視点として取得する。
-            const cadCenter = cadBounds.getCenter(new THREE.Vector3());
-
-            // 現在の注視点からCAD中心までの平行移動量を求める。
-            // カメラにもこの量を加えると、視線方向と注視点までの距離を変えずに
-            // 画面中心だけをCAD中心へ移せる。
-            const targetOffset = cadCenter.clone().sub(controls.target);
-
-            // カメラを注視点と同じ量だけ平行移動する。
-            renderCamera.position.add(targetOffset);
-
-            // ナビゲーションキューブおよびArcballControlsが回転の中心として使う
-            // 注視点を、CADのバウンディングボックス中心へ更新する。
-            controls.target.copy(cadCenter);
-
-            // カメラが新しい注視点を正確に向くよう、向きを再計算する。
-            renderCamera.lookAt(cadCenter);
-
-            // 更新したカメラ行列を反映し、ArcballControls内部の操作状態も同期する。
-            renderCamera.updateMatrix();
-            controls.setCamera(renderCamera);
-
-            // 操作ギズモは従来どおり画面に表示しない。
-            controls.setGizmosVisible(false);
-          }
+        const renderCamera = renderCameraRef.current;
+        if (poseRoot.visible && renderCamera && !hasCenteredCadRef.current) {
+          centerViewerOnCad(poseRoot, localCenter, controls, renderCamera);
+          hasCenteredCadRef.current = true;
         }
       },
       undefined,
@@ -608,12 +642,56 @@ function PointCloudViewer({
 
     return () => {
       isActive = false;
+      poseGizmoRef.current?.dispose();
+      poseGizmoRef.current = null;
       scene.remove(poseRoot);
       if (loadedCad) {
         disposeObject(loadedCad);
       }
+      if (poseRootRef.current === poseRoot) {
+        poseRootRef.current = null;
+        cadLocalCenterRef.current = null;
+      }
     };
-  }, [cadModelUrl, pose]);
+  }, [cadModelUrl]);
+
+  // Reactの姿勢stateが変わったら、読み込み済みCADの行列だけを更新する。
+  useEffect(() => {
+    const poseRoot = poseRootRef.current;
+    if (!poseRoot) {
+      return;
+    }
+
+    poseRoot.visible = Boolean(pose);
+    poseGizmoRef.current?.setEnabled(Boolean(pose));
+    if (!pose) {
+      // 対応点変更などでPnP姿勢が無効になった後は、次のPnP結果を初回表示として扱う。
+      hasCenteredCadRef.current = false;
+      return;
+    }
+
+    poseRoot.matrix.copy(poseToThreeMatrix(pose));
+    poseRoot.matrixWorldNeedsUpdate = true;
+
+    const localCenter = cadLocalCenterRef.current;
+    const controls = controlsRef.current;
+    if (!localCenter || !controls) {
+      return;
+    }
+
+    if (!hasCenteredCadRef.current) {
+      const renderCamera = renderCameraRef.current;
+      if (renderCamera) {
+        // 最初のPnP表示だけは、CAD中心が画面中央に来るようカメラごと移動する。
+        centerViewerOnCad(poseRoot, localCenter, controls, renderCamera);
+        hasCenteredCadRef.current = true;
+      }
+      return;
+    }
+
+    // ギズモや深度補正で姿勢が変わった後は、NavigationCubeの回転中心だけ追従させる。
+    syncControlsTargetToCad(poseRoot, localCenter, controls);
+  }, [pose]);
 
   async function handleDepthFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -671,7 +749,19 @@ function PointCloudViewer({
               {formatDepthMm(depthStatistics.maxValue, depthScaleMm)}
             </span>
           )}
-          {pose && <span className="image-point-info"> PnP CAD overlay</span>}
+          {pose && (
+            <>
+              <span className="image-point-info">
+                {isPoseAdjusted ? "Adjusted CAD pose" : "PnP CAD overlay"}
+              </span>
+              <span className="image-info">中央: 移動 · 円: 回転</span>
+            </>
+          )}
+          {pose && isPoseAdjusted && (
+            <button type="button" onClick={onRestorePnp}>
+              Restore PnP
+            </button>
+          )}
         </div>
 
         <div className="point-cloud-header-row">

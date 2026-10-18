@@ -47,6 +47,7 @@ function AnnotationPage() {
     null,
   );
   const [pose, setPose] = useState<Pose | null>(null);
+  const [manualPose, setManualPose] = useState<Pose | null>(null);
   const [depthSource, setDepthSource] = useState<{
     image: DepthImage;
     scaleMmPerValue: number;
@@ -87,7 +88,21 @@ function AnnotationPage() {
     [clearDepthRefinement],
   );
 
-  const displayedPose = depthRefinement?.refinedPose ?? pose;
+  const displayedPose = manualPose ?? depthRefinement?.refinedPose ?? pose;
+
+  const handleManualPoseChange = useCallback(
+    (nextPose: Pose) => {
+      // ギズモ操作開始前の姿勢を取り込み、以後は手動補正結果を表示する。
+      clearDepthRefinement();
+      setManualPose(nextPose);
+    },
+    [clearDepthRefinement],
+  );
+
+  const restorePnpPose = useCallback(() => {
+    setManualPose(null);
+    clearDepthRefinement();
+  }, [clearDepthRefinement]);
 
   useEffect(() => {
     // アップロードしたCAD用の一時URLを、画面を閉じるときに解放する。
@@ -146,6 +161,7 @@ function AnnotationPage() {
 
     // 対応点が変わると、以前の対応点から計算したPnP結果は無効になる。
     setPose(null);
+    setManualPose(null);
     setReprojectionError(null);
     setPnpError(null);
     clearDepthRefinement();
@@ -160,6 +176,7 @@ function AnnotationPage() {
       current.filter((correspondence) => correspondence.id !== id),
     );
     setPose(null);
+    setManualPose(null);
     setReprojectionError(null);
     setPnpError(null);
     clearDepthRefinement();
@@ -176,6 +193,7 @@ function AnnotationPage() {
       ),
     );
     setPose(null);
+    setManualPose(null);
     setReprojectionError(null);
     setPnpError(null);
     clearDepthRefinement();
@@ -202,9 +220,11 @@ function AnnotationPage() {
       const estimated_result = await solvePnp(camera, correspondences);
 
       setPose(estimated_result.pose);
+      setManualPose(null);
       setReprojectionError(estimated_result.reprojectionError);
     } catch (error) {
       setPose(null);
+      setManualPose(null);
       setReprojectionError(null);
       if (error instanceof Error) {
         setPnpError(error.message);
@@ -243,6 +263,7 @@ function AnnotationPage() {
     setEditingCorrespondence(null);
     setEditingImageOrigin(null);
     setPose(null);
+    setManualPose(null);
     setReprojectionError(null);
     setPnpError(null);
     clearDepthRefinement();
@@ -371,6 +392,9 @@ function AnnotationPage() {
           pose={displayedPose}
           cadModelUrl={cadModelUrl}
           onDepthSourceChange={handleDepthSourceChange}
+          onPoseChange={handleManualPoseChange}
+          isPoseAdjusted={Boolean(manualPose || depthRefinement)}
+          onRestorePnp={restorePnpPose}
         />
       </div>
       <div className="annotation-toolbar">
@@ -395,19 +419,27 @@ function AnnotationPage() {
       <div className="annotation-results">
         <CorrespondenceList
           correspondences={correspondences}
-          perPointErrors={reprojectionError?.perPointPx ?? null}
+          perPointErrors={
+            manualPose || depthRefinement
+              ? null
+              : (reprojectionError?.perPointPx ?? null)
+          }
           onRemove={removeCorrespondence}
           onUpdate={updateCorrespondence}
           onEditingChange={handleEditingChange}
         />
         <EstimatedPosePanel
           pose={displayedPose}
-          reprojectionError={depthRefinement ? null : reprojectionError}
+          reprojectionError={
+            manualPose || depthRefinement ? null : reprojectionError
+          }
           pnpError={pnpError}
           isSolving={isSolving}
         />
         <DepthTranslationPanel
-          canRefine={Boolean(camera && pose && depthSource && !isSolving)}
+          canRefine={Boolean(
+            camera && pose && depthSource && !manualPose && !isSolving,
+          )}
           isRefining={isDepthRefining}
           depthScaleMm={depthSource?.scaleMmPerValue ?? null}
           result={depthRefinement}
