@@ -89,11 +89,11 @@ export async function createCadDepthRenderSession(
   height: number,
 ): Promise<CadDepthRenderSession> {
   if (width <= 0 || height <= 0) {
-    throw new Error("深度画像のサイズが不正です。");
+    throw new Error("The depth image size is invalid.");
   }
   if (camera.imageSize.width !== width || camera.imageSize.height !== height) {
     throw new Error(
-      `カメラ画像（${camera.imageSize.width}×${camera.imageSize.height}）と深度画像（${width}×${height}）のサイズが一致していません。`,
+      `The camera image size (${camera.imageSize.width}×${camera.imageSize.height}) does not match the depth image size (${width}×${height}).`,
     );
   }
 
@@ -107,7 +107,7 @@ export async function createCadDepthRenderSession(
   if (!gl.getExtension("EXT_color_buffer_float")) {
     renderer.dispose();
     throw new Error(
-      "このブラウザは浮動小数点のCAD深度レンダリングに対応していません。",
+      "This browser does not support floating-point CAD depth rendering.",
     );
   }
 
@@ -173,7 +173,7 @@ export async function createCadDepthRenderSession(
 
   function render(pose: Pose): CadDepthMap {
     if (isDisposed) {
-      throw new Error("破棄済みのCAD深度レンダラーは使用できません。");
+      throw new Error("A disposed CAD depth renderer cannot be used.");
     }
 
     setPoseMatrix(poseRoot, pose);
@@ -186,7 +186,7 @@ export async function createCadDepthRenderSession(
       !Number.isFinite(farthestDepth) ||
       nearestDepth <= 0
     ) {
-      throw new Error("CADの一部または全部がカメラの後方にあります。");
+      throw new Error("Part or all of the CAD model is behind the camera.");
     }
 
     const near = Math.max(nearestDepth * 0.5, 0.001);

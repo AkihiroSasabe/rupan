@@ -754,7 +754,7 @@ function PointCloudViewer({
               <span className="image-point-info">
                 {isPoseAdjusted ? "Adjusted CAD pose" : "PnP CAD overlay"}
               </span>
-              <span className="image-info">中央: 移動 · 円: 回転</span>
+              <span className="image-info">Center: Move · Ring: Rotate</span>
             </>
           )}
           {pose && isPoseAdjusted && (
@@ -780,7 +780,7 @@ function PointCloudViewer({
           <label className="point-cloud-control">
             Stride
             <select
-              title="1 px は間引きなし"
+              title="1 px uses no downsampling"
               value={stride}
               onChange={(event) => setStride(Number(event.target.value))}
             >
@@ -792,15 +792,15 @@ function PointCloudViewer({
             </select>
           </label>
           <label className="projection-control">
-            投影
+            Projection
             <select
               value={projectionType}
               onChange={(event) =>
                 setProjectionType(event.target.value as ProjectionType)
               }
             >
-              <option value="orthographic">平行</option>
-              <option value="perspective">透視</option>
+              <option value="orthographic">Orthographic</option>
+              <option value="perspective">Perspective</option>
             </select>
           </label>
           <label className="point-cloud-control">

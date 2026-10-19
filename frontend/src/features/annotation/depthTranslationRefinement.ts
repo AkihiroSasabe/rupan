@@ -30,7 +30,9 @@ export type DepthTranslationRefinementResult = {
 
 function median(values: number[]): number {
   if (values.length === 0) {
-    throw new Error("中央値を計算できる値がありません。");
+    throw new Error(
+      "Cannot calculate the median because no values are available.",
+    );
   }
 
   values.sort((left, right) => left - right);
@@ -51,10 +53,12 @@ export function analyzeDepthResiduals(
     cadDepth.width !== observedDepth.width ||
     cadDepth.height !== observedDepth.height
   ) {
-    throw new Error("CAD深度と観測深度の画像サイズが一致していません。");
+    throw new Error(
+      "The CAD depth and observed depth image sizes do not match.",
+    );
   }
   if (!Number.isFinite(depthScaleMm) || depthScaleMm <= 0) {
-    throw new Error("mm / valueには正の数を指定してください。");
+    throw new Error("mm/value must be a positive number.");
   }
 
   const pixelCount = cadDepth.width * cadDepth.height;
@@ -63,7 +67,7 @@ export function analyzeDepthResiduals(
     cadDepth.mask.length !== pixelCount ||
     observedDepth.values.length !== pixelCount
   ) {
-    throw new Error("深度配列の要素数が画像サイズと一致していません。");
+    throw new Error("The depth array lengths do not match the image size.");
   }
 
   let maskPixelCount = 0;
@@ -103,10 +107,10 @@ export function analyzeDepthResiduals(
   }
 
   if (maskPixelCount === 0) {
-    throw new Error("CADが深度画像内にレンダリングされませんでした。");
+    throw new Error("The CAD model was not rendered within the depth image.");
   }
   if (validDepthPixelCount === 0) {
-    throw new Error("CADマスク内に有効な観測深度がありません。");
+    throw new Error("The CAD mask contains no valid observed depth values.");
   }
 
   return {

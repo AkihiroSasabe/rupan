@@ -694,15 +694,15 @@ function CadViewer({
         <div>
           <p className="image-file-name">{cadFileName}</p>
           <label className="projection-control">
-            投影
+            Projection
             <select
               value={projectionType}
               onChange={(event) =>
                 setProjectionType(event.target.value as ProjectionType)
               }
             >
-              <option value="orthographic">平行</option>
-              <option value="perspective">透視</option>
+              <option value="orthographic">Orthographic</option>
+              <option value="perspective">Perspective</option>
             </select>
           </label>
           <label className="file-button">

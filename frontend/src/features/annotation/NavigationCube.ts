@@ -79,12 +79,12 @@ export class NavigationCube {
     this.rotateLeftButton = this.createViewAxisRotationButton(
       "⟲",
       -Math.PI / 12,
-      "視線軸を反時計回りに回転",
+      "Rotate counterclockwise around the view axis",
     );
     this.rotateRightButton = this.createViewAxisRotationButton(
       "⟳",
       Math.PI / 12,
-      "視線軸を時計回りに回転",
+      "Rotate clockwise around the view axis",
     );
     controlsElement.append(this.rotateLeftButton, this.rotateRightButton);
     container.appendChild(controlsElement);
