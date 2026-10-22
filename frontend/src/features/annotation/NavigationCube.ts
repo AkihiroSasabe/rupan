@@ -7,6 +7,24 @@ const CUBE_MARGIN = 10;
 const EDGE_THRESHOLD = 0.58;
 const AXIS_ALIGNMENT_EPSILON = 1e-6;
 
+export type NavigationCubeFaceLabels = readonly [
+  positiveX: string,
+  negativeX: string,
+  positiveY: string,
+  negativeY: string,
+  positiveZ: string,
+  negativeZ: string,
+];
+
+const DEFAULT_FACE_LABELS: NavigationCubeFaceLabels = [
+  "+X",
+  "−X",
+  "+Y",
+  "−Y",
+  "+Z",
+  "−Z",
+];
+
 // 現在使用中の Three.js 実装は target を公開しているが、型定義にはまだ載っていない。
 export type ArcballControlsWithTarget = ArcballControls & {
   target: THREE.Vector3;
@@ -47,6 +65,7 @@ export class NavigationCube {
     controls: ArcballControlsWithTarget,
     domElement: HTMLCanvasElement,
     container: HTMLElement,
+    faceLabels: NavigationCubeFaceLabels = DEFAULT_FACE_LABELS,
   ) {
     this.mainCamera = mainCamera;
     this.controls = controls;
@@ -62,12 +81,12 @@ export class NavigationCube {
     // 文字をスプライトとして浮かせず、各面のテクスチャへ直接描く。
     // BoxGeometry の material 配列は +X, -X, +Y, -Y, +Z, -Z の順序。
     const materials = [
-      this.createFaceMaterial("+X", "#ef4444"),
-      this.createFaceMaterial("−X", "#991b1b"),
-      this.createFaceMaterial("+Y", "#22c55e"),
-      this.createFaceMaterial("−Y", "#166534"),
-      this.createFaceMaterial("+Z", "#3b82f6"),
-      this.createFaceMaterial("−Z", "#1d4ed8"),
+      this.createFaceMaterial(faceLabels[0], "#ef4444"),
+      this.createFaceMaterial(faceLabels[1], "#991b1b"),
+      this.createFaceMaterial(faceLabels[2], "#22c55e"),
+      this.createFaceMaterial(faceLabels[3], "#166534"),
+      this.createFaceMaterial(faceLabels[4], "#3b82f6"),
+      this.createFaceMaterial(faceLabels[5], "#1d4ed8"),
     ];
     this.cube = new THREE.Mesh(geometry, materials);
     this.scene.add(this.cube);

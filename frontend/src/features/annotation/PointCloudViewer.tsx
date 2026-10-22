@@ -47,6 +47,18 @@ type DepthStatistics = {
   maxValue: number;
 };
 
+// NavigationCubeの面順序はThree.js座標の +X, -X, +Y, -Y, +Z, -Z。
+// 点群では OpenCV カメラ座標 (X, Y, Z) を (X, -Y, -Z) に変換しているため、
+// YとZの符号を入れ替えてカメラ座標系の軸名を表示する。
+const CAMERA_COORDINATE_FACE_LABELS = [
+  "+X",
+  "−X",
+  "−Y",
+  "+Y",
+  "−Z",
+  "+Z",
+] as const;
+
 const DEFAULT_DEPTH_URL = "/bop/itodd/val/000001/depth_png_0p1mm/000350.png";
 const DEFAULT_DEPTH_FILE_NAME = "000350.png";
 
@@ -362,6 +374,7 @@ function PointCloudViewer({
       controls,
       renderer.domElement,
       container,
+      CAMERA_COORDINATE_FACE_LABELS,
     );
 
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.8);
