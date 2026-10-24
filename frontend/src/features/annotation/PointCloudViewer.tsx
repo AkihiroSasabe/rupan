@@ -5,7 +5,7 @@ import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js"
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 import { decodeDepthPng, type DepthImage } from "./depthPng";
-import type { Camera, Pose } from "./types";
+import type { Camera, Pose, PoseDisplayInstance } from "./types";
 import {
   NavigationCube,
   type ArcballControlsWithTarget,
@@ -27,6 +27,8 @@ type PointCloudViewerProps = {
   camera: Camera | null;
   pose: Pose | null;
   cadModelUrl: string;
+  otherPoseInstances: PoseDisplayInstance[];
+  showAllPoses: boolean;
   onDepthSourceChange: (
     depthImage: DepthImage | null,
     depthScaleMm: number,
@@ -242,6 +244,8 @@ function PointCloudViewer({
   camera,
   pose,
   cadModelUrl,
+  otherPoseInstances,
+  showAllPoses,
   onDepthSourceChange,
   onPoseChange,
   isPoseAdjusted,
@@ -259,6 +263,7 @@ function PointCloudViewer({
   const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
   const fittedDepthImageRef = useRef<DepthImage | null>(null);
   const poseRootRef = useRef<THREE.Group | null>(null);
+  const otherPoseRootsRef = useRef(new Map<string, THREE.Group>());
   const cadLocalCenterRef = useRef<THREE.Vector3 | null>(null);
   const poseGizmoRef = useRef<ScreenSpacePoseGizmo | null>(null);
   const poseRef = useRef(pose);
@@ -278,6 +283,17 @@ function PointCloudViewer({
   const depthStatistics = useMemo(
     () => (depthImage ? calculateDepthStatistics(depthImage) : null),
     [depthImage],
+  );
+  const otherPoseModelKey = useMemo(
+    () =>
+      JSON.stringify([
+        showAllPoses,
+        otherPoseInstances.map((instance) => [
+          instance.id,
+          instance.cadModelUrl,
+        ]),
+      ]),
+    [otherPoseInstances, showAllPoses],
   );
 
   poseRef.current = pose;
@@ -667,6 +683,99 @@ function PointCloudViewer({
       }
     };
   }, [cadModelUrl]);
+
+  // 「Show all poses」が有効なとき、非アクティブなCADを薄く表示する。
+  // 操作ギズモは従来どおりアクティブなCADだけに付ける。
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) {
+      return;
+    }
+    const otherPoseRoots = otherPoseRootsRef.current;
+
+    otherPoseRoots.forEach((root) => {
+      scene.remove(root);
+      disposeObject(root);
+    });
+    otherPoseRoots.clear();
+
+    let isActive = true;
+    const loader = new GLTFLoader();
+
+    otherPoseInstances.forEach((instance) => {
+      const poseRoot = new THREE.Group();
+      poseRoot.matrixAutoUpdate = false;
+      poseRoot.matrix.copy(poseToThreeMatrix(instance.pose));
+      poseRoot.matrixWorldNeedsUpdate = true;
+      scene.add(poseRoot);
+      otherPoseRoots.set(instance.id, poseRoot);
+
+      loader.load(
+        instance.cadModelUrl,
+        (gltf) => {
+          if (!isActive) {
+            disposeObject(gltf.scene);
+            return;
+          }
+          gltf.scene.traverse((child) => {
+            if (!(child instanceof THREE.Mesh)) {
+              return;
+            }
+            const sourceMaterials = Array.isArray(child.material)
+              ? child.material
+              : [child.material];
+            const overlayMaterials = sourceMaterials.map((material) => {
+              const cloned = material.clone();
+              cloned.transparent = true;
+              cloned.opacity = showAllPoses ? 0.7 : 0.24;
+              cloned.depthWrite = false;
+              return cloned;
+            });
+            child.material = Array.isArray(child.material)
+              ? overlayMaterials
+              : overlayMaterials[0];
+          });
+
+          if (showAllPoses) {
+            const box = new THREE.Box3().setFromObject(gltf.scene, true);
+            const size = box.getSize(new THREE.Vector3());
+            const maxSize = Math.max(size.x, size.y, size.z);
+            const axes = new THREE.AxesHelper(maxSize * 0.5);
+            axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
+            poseRoot.add(axes);
+          }
+          poseRoot.add(gltf.scene);
+        },
+        undefined,
+        (error) => {
+          console.error("Failed to load an inactive point-cloud CAD:", error);
+        },
+      );
+    });
+
+    return () => {
+      isActive = false;
+      otherPoseRoots.forEach((root) => {
+        scene.remove(root);
+        disposeObject(root);
+      });
+      otherPoseRoots.clear();
+    };
+    // URL構成が変わったときだけモデルを読み直す。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherPoseModelKey]);
+
+  // 非アクティブな姿勢の数値変更は、読み込み済みCADの行列だけへ反映する。
+  useEffect(() => {
+    otherPoseInstances.forEach((instance) => {
+      const root = otherPoseRootsRef.current.get(instance.id);
+      if (!root) {
+        return;
+      }
+      root.matrix.copy(poseToThreeMatrix(instance.pose));
+      root.matrixWorldNeedsUpdate = true;
+    });
+  }, [otherPoseInstances]);
 
   // Reactの姿勢stateが変わったら、読み込み済みCADの行列だけを更新する。
   useEffect(() => {

@@ -39,6 +39,7 @@ type CadViewerProps = {
   editingCorrespondence: Correspondence | null;
   cadModelUrl: string;
   cadFileName: string;
+  isPointSelectionEnabled: boolean;
   onPointChange: (point: Point3) => void;
   onCadChange: (file: File) => void;
 };
@@ -55,6 +56,7 @@ function CadViewer({
   editingCorrespondence,
   cadModelUrl,
   cadFileName,
+  isPointSelectionEnabled,
   onPointChange,
   onCadChange,
 }: CadViewerProps) {
@@ -78,6 +80,8 @@ function CadViewer({
   const navigationCubeRef = useRef<NavigationCube | null>(null);
   const [projectionType, setProjectionType] =
     useState<ProjectionType>("orthographic");
+  const isPointSelectionEnabledRef = useRef(isPointSelectionEnabled);
+  isPointSelectionEnabledRef.current = isPointSelectionEnabled;
 
   // markerの大きさ調整用
   const modelSizeRef = useRef<number>(1);
@@ -331,6 +335,9 @@ function CadViewer({
     const pointer = new THREE.Vector2();
 
     function handleClick(event: MouseEvent) {
+      if (!isPointSelectionEnabledRef.current) {
+        return;
+      }
       const model = modelRef.current;
 
       // GLBがまだロード中なら、クリック計算はできない。そのため処理を何もせず終了。

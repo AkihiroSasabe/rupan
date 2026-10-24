@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
@@ -7,6 +7,7 @@ import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
 import EstimatedPosePanel from "./EstimatedPosePanel";
 import DepthTranslationPanel from "./DepthTranslationPanel";
+import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
 import type { DepthImage } from "./depthPng";
@@ -22,59 +23,185 @@ import type {
   Correspondence,
   Camera,
   Pose,
+  PoseDisplayInstance,
   ReprojectionError,
 } from "./types";
 
-// TypeScript は type と class が異なるので注意。
-// type は a = new CameraIntrinsics() のようには、インスタンス化しない。
-// const CAMERA_INTRINSICS: CameraIntrinsics = {
-//   fx: 800.0,
-//   fy: 800.0,
-//   cx: 320.0,
-//   cy: 240.0,
-// };
+const DEFAULT_CAD_MODEL_URL = "/models/sample.glb";
+const DEFAULT_CAD_FILE_NAME = "sample.glb";
+
+type AnnotationInstance = {
+  id: string;
+  number: number;
+  cadModelUrl: string;
+  cadFileName: string;
+  correspondences: Correspondence[];
+  pose: Pose | null;
+  manualPose: Pose | null;
+  depthRefinement: DepthTranslationRefinementResult | null;
+  depthRefinementError: string | null;
+  isDepthRefining: boolean;
+  reprojectionError: ReprojectionError | null;
+  pnpError: string | null;
+  isSolving: boolean;
+};
+
+function createAnnotationInstance(
+  id: string,
+  number: number,
+  cadModelUrl = DEFAULT_CAD_MODEL_URL,
+  cadFileName = DEFAULT_CAD_FILE_NAME,
+): AnnotationInstance {
+  return {
+    id,
+    number,
+    cadModelUrl,
+    cadFileName,
+    correspondences: [],
+    pose: null,
+    manualPose: null,
+    depthRefinement: null,
+    depthRefinementError: null,
+    isDepthRefining: false,
+    reprojectionError: null,
+    pnpError: null,
+    isSolving: false,
+  };
+}
+
+function displayedPoseOf(instance: AnnotationInstance | null): Pose | null {
+  if (!instance) {
+    return null;
+  }
+  return (
+    instance.manualPose ??
+    instance.depthRefinement?.refinedPose ??
+    instance.pose
+  );
+}
+
+function instanceStatus(instance: AnnotationInstance): string {
+  if (instance.isSolving) {
+    return "Solving...";
+  }
+  if (instance.isDepthRefining) {
+    return "Refining...";
+  }
+  if (instance.pnpError || instance.depthRefinementError) {
+    return "Error";
+  }
+  if (instance.manualPose || instance.depthRefinement) {
+    return "Adjusted";
+  }
+  if (instance.pose) {
+    return "Pose estimated";
+  }
+  if (instance.correspondences.length > 0) {
+    return `${instance.correspondences.length} points`;
+  }
+  return "New";
+}
 
 function AnnotationPage() {
-  const defaultCadModelUrl = "/models/sample.glb";
-  // stateを子(ImageViewer())から、親(AnnotationPage())に持ち上げる（lifting state up）
-  //     画像の2Dの点 <-> CADの3Dの点 の対応付けをするために、親であるAnnotationPage()が、画像の2Dの点を保持する必要がある。
+  const nextInstanceIdRef = useRef(2);
+  const nextInstanceNumberRef = useRef(2);
+  const uploadedCadUrlsRef = useRef(new Set<string>());
+  const pnpRunIdsRef = useRef(new Map<string, number>());
+  const depthRunIdsRef = useRef(new Map<string, number>());
+
+  const [instances, setInstances] = useState<AnnotationInstance[]>(() => [
+    createAnnotationInstance("instance-1", 1),
+  ]);
+  const instancesRef = useRef(instances);
+  const [activeInstanceId, setActiveInstanceId] = useState<string | null>(
+    "instance-1",
+  );
+  const previousActiveInstanceIdRef = useRef<string | null>("instance-1");
+  const [showAllPoses, setShowAllPoses] = useState(false);
+
+  // クリック途中の点はインスタンスをまたいで引き継がない。
   const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
   const [objectPoint, setObjectPoint] = useState<Point3 | null>(null);
-  const [correspondences, setCorrespondences] = useState<Correspondence[]>([]);
   const [editingCorrespondence, setEditingCorrespondence] =
     useState<Correspondence | null>(null);
   const [editingImageOrigin, setEditingImageOrigin] = useState<Point2 | null>(
     null,
   );
-  const [pose, setPose] = useState<Pose | null>(null);
-  const [manualPose, setManualPose] = useState<Pose | null>(null);
   const [depthSource, setDepthSource] = useState<{
     image: DepthImage;
     scaleMmPerValue: number;
   } | null>(null);
-  const [depthRefinement, setDepthRefinement] =
-    useState<DepthTranslationRefinementResult | null>(null);
-  const [depthRefinementError, setDepthRefinementError] = useState<
-    string | null
-  >(null);
-  const [isDepthRefining, setIsDepthRefining] = useState(false);
-  const [reprojectionError, setReprojectionError] =
-    useState<ReprojectionError | null>(null);
-  const [pnpError, setPnpError] = useState<string | null>(null);
-  const [isSolving, setIsSolving] = useState(false);
   const [camera, setCamera] = useState<Camera | null>(null);
-  const [cadModelUrl, setCadModelUrl] = useState(defaultCadModelUrl);
-  const [cadFileName, setCadFileName] = useState("sample.glb");
-  const cadObjectUrlRef = useRef<string | null>(null);
-  const depthRefinementRunIdRef = useRef(0);
 
-  const clearDepthRefinement = useCallback(() => {
-    // 実行中の古い計算結果が、入力変更後に反映されないように番号を進める。
-    depthRefinementRunIdRef.current += 1;
-    setDepthRefinement(null);
-    setDepthRefinementError(null);
-    setIsDepthRefining(false);
+  instancesRef.current = instances;
+
+  const activeInstance =
+    instances.find((instance) => instance.id === activeInstanceId) ?? null;
+  const cadViewerInstance =
+    activeInstance ??
+    instances.find(
+      (instance) => instance.id === previousActiveInstanceIdRef.current,
+    ) ??
+    null;
+  const displayedPose = displayedPoseOf(activeInstance);
+
+  const updateInstance = useCallback(
+    (
+      id: string,
+      update: (instance: AnnotationInstance) => AnnotationInstance,
+    ) => {
+      setInstances((current) =>
+        current.map((instance) =>
+          instance.id === id ? update(instance) : instance,
+        ),
+      );
+    },
+    [],
+  );
+
+  const nextPnpRunId = useCallback((id: string) => {
+    const nextRunId = (pnpRunIdsRef.current.get(id) ?? 0) + 1;
+    pnpRunIdsRef.current.set(id, nextRunId);
+    return nextRunId;
   }, []);
+
+  const nextDepthRunId = useCallback((id: string) => {
+    const nextRunId = (depthRunIdsRef.current.get(id) ?? 0) + 1;
+    depthRunIdsRef.current.set(id, nextRunId);
+    return nextRunId;
+  }, []);
+
+  const clearTransientSelection = useCallback(() => {
+    setImagePoint(null);
+    setObjectPoint(null);
+    setEditingCorrespondence(null);
+    setEditingImageOrigin(null);
+  }, []);
+
+  const clearDepthRefinement = useCallback(
+    (id: string) => {
+      nextDepthRunId(id);
+      updateInstance(id, (instance) => ({
+        ...instance,
+        depthRefinement: null,
+        depthRefinementError: null,
+        isDepthRefining: false,
+      }));
+    },
+    [nextDepthRunId, updateInstance],
+  );
+
+  const clearAllDepthRefinements = useCallback(() => {
+    instancesRef.current.forEach((instance) => nextDepthRunId(instance.id));
+    setInstances((current) =>
+      current.map((instance) => ({
+        ...instance,
+        depthRefinement: null,
+        depthRefinementError: null,
+        isDepthRefining: false,
+      })),
+    );
+  }, [nextDepthRunId]);
 
   const handleDepthSourceChange = useCallback(
     (depthImage: DepthImage | null, depthScaleMm: number) => {
@@ -83,53 +210,31 @@ function AnnotationPage() {
           ? { image: depthImage, scaleMmPerValue: depthScaleMm }
           : null,
       );
-      clearDepthRefinement();
+      clearAllDepthRefinements();
     },
-    [clearDepthRefinement],
+    [clearAllDepthRefinements],
   );
-
-  const displayedPose = manualPose ?? depthRefinement?.refinedPose ?? pose;
-
-  const handleManualPoseChange = useCallback(
-    (nextPose: Pose) => {
-      // ギズモ操作開始前の姿勢を取り込み、以後は手動補正結果を表示する。
-      clearDepthRefinement();
-      setManualPose(nextPose);
-    },
-    [clearDepthRefinement],
-  );
-
-  const restorePnpPose = useCallback(() => {
-    setManualPose(null);
-    clearDepthRefinement();
-  }, [clearDepthRefinement]);
 
   useEffect(() => {
-    // アップロードしたCAD用の一時URLを、画面を閉じるときに解放する。
+    const uploadedCadUrls = uploadedCadUrlsRef.current;
     return () => {
-      if (cadObjectUrlRef.current) {
-        URL.revokeObjectURL(cadObjectUrlRef.current);
-      }
+      // アップロードしたCADの一時URLは、共有中のインスタンスがあるため画面終了時にまとめて解放する。
+      uploadedCadUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
 
   useEffect(() => {
-    // 別画面への切替で削除されると false になり、読み込み後のカメラ更新を防ぐ。
     let isEffectActive = true;
 
     async function loadInitialCamera() {
       try {
-        // 画面の初回表示時だけ、public 配下の既定カメラパラメータを読み込む。
         const response = await fetch("/bop/itodd/val/000001/camera.json");
         if (!response.ok) {
           throw new Error(
             `Failed to load camera calibration: ${response.status}`,
           );
         }
-
-        const data = await response.json();
-        const loadedCamera = cameraFromJson(data);
-
+        const loadedCamera = cameraFromJson(await response.json());
         if (isEffectActive) {
           setCamera(loadedCamera);
         }
@@ -139,67 +244,77 @@ function AnnotationPage() {
     }
 
     void loadInitialCamera();
-
-    // useEffect の return は、コンポーネント削除時や次回実行前に呼ばれる後片付け。
     return () => {
       isEffectActive = false;
     };
   }, []);
 
-  // 画像と物体の両方の点が選ばれているときだけ対応点を追加する関数
+  function invalidatePoseResult(instance: AnnotationInstance) {
+    return {
+      ...instance,
+      pose: null,
+      manualPose: null,
+      depthRefinement: null,
+      depthRefinementError: null,
+      isDepthRefining: false,
+      reprojectionError: null,
+      pnpError: null,
+      isSolving: false,
+    };
+  }
+
   function addCorrespondence() {
-    if (!imagePoint || !objectPoint) {
+    if (!activeInstance || !imagePoint || !objectPoint) {
       return;
     }
+    const id = activeInstance.id;
     const correspondence: Correspondence = {
       id: Date.now(),
       imagePoint,
       objectPoint,
     };
 
-    setCorrespondences((current) => [...current, correspondence]);
-
-    // 対応点が変わると、以前の対応点から計算したPnP結果は無効になる。
-    setPose(null);
-    setManualPose(null);
-    setReprojectionError(null);
-    setPnpError(null);
-    clearDepthRefinement();
-
+    nextPnpRunId(id);
+    nextDepthRunId(id);
+    updateInstance(id, (instance) => ({
+      ...invalidatePoseResult(instance),
+      correspondences: [...instance.correspondences, correspondence],
+    }));
     setImagePoint(null);
     setObjectPoint(null);
   }
 
-  // 指定された対応点だけを一覧から除外し、それまでのPnP計算結果を無効にする。
   function removeCorrespondence(id: number) {
-    setCorrespondences((current) =>
-      current.filter((correspondence) => correspondence.id !== id),
-    );
-    setPose(null);
-    setManualPose(null);
-    setReprojectionError(null);
-    setPnpError(null);
-    clearDepthRefinement();
+    if (!activeInstance) {
+      return;
+    }
+    nextPnpRunId(activeInstance.id);
+    nextDepthRunId(activeInstance.id);
+    updateInstance(activeInstance.id, (instance) => ({
+      ...invalidatePoseResult(instance),
+      correspondences: instance.correspondences.filter(
+        (correspondence) => correspondence.id !== id,
+      ),
+    }));
   }
 
-  // 指定された対応点を数値入力後の座標で置き換え、以前のPnP計算結果を無効にする。
   function updateCorrespondence(
     id: number,
     updatedCorrespondence: Correspondence,
   ) {
-    setCorrespondences((current) =>
-      current.map((correspondence) =>
+    if (!activeInstance) {
+      return;
+    }
+    nextPnpRunId(activeInstance.id);
+    nextDepthRunId(activeInstance.id);
+    updateInstance(activeInstance.id, (instance) => ({
+      ...invalidatePoseResult(instance),
+      correspondences: instance.correspondences.map((correspondence) =>
         correspondence.id === id ? updatedCorrespondence : correspondence,
       ),
-    );
-    setPose(null);
-    setManualPose(null);
-    setReprojectionError(null);
-    setPnpError(null);
-    clearDepthRefinement();
+    }));
   }
 
-  // 編集開始時の画像座標を保存し、ズームの中心として使う。
   function handleEditingChange(
     correspondence: Correspondence | null,
     imageOrigin: Point2 | null,
@@ -209,71 +324,142 @@ function AnnotationPage() {
   }
 
   async function handleSolvePnp() {
-    if (!camera) {
-      setPnpError("Camera calibration is not loaded");
+    if (!camera || !activeInstance) {
       return;
     }
-    setIsSolving(true);
-    setPnpError(null);
-    clearDepthRefinement();
-    try {
-      const estimated_result = await solvePnp(camera, correspondences);
 
-      setPose(estimated_result.pose);
-      setManualPose(null);
-      setReprojectionError(estimated_result.reprojectionError);
-    } catch (error) {
-      setPose(null);
-      setManualPose(null);
-      setReprojectionError(null);
-      if (error instanceof Error) {
-        setPnpError(error.message);
-      } else {
-        setPnpError("Unknown PnP error");
+    const instanceId = activeInstance.id;
+    const correspondences = activeInstance.correspondences;
+    const runId = nextPnpRunId(instanceId);
+    nextDepthRunId(instanceId);
+    updateInstance(instanceId, (instance) => ({
+      ...instance,
+      isSolving: true,
+      pnpError: null,
+      depthRefinement: null,
+      depthRefinementError: null,
+      isDepthRefining: false,
+    }));
+
+    try {
+      const estimatedResult = await solvePnp(camera, correspondences);
+      if (pnpRunIdsRef.current.get(instanceId) !== runId) {
+        return;
       }
+      updateInstance(instanceId, (instance) => ({
+        ...instance,
+        pose: estimatedResult.pose,
+        manualPose: null,
+        reprojectionError: estimatedResult.reprojectionError,
+      }));
+    } catch (error) {
+      if (pnpRunIdsRef.current.get(instanceId) !== runId) {
+        return;
+      }
+      updateInstance(instanceId, (instance) => ({
+        ...instance,
+        pose: null,
+        manualPose: null,
+        reprojectionError: null,
+        pnpError: error instanceof Error ? error.message : "Unknown PnP error",
+      }));
     } finally {
-      setIsSolving(false);
+      if (pnpRunIdsRef.current.get(instanceId) === runId) {
+        updateInstance(instanceId, (instance) => ({
+          ...instance,
+          isSolving: false,
+        }));
+      }
     }
   }
 
   function handleCameraChange(newCamera: Camera) {
     setCamera(newCamera);
-    clearDepthRefinement();
-
-    // やっぱりカメラの設定値を変えたときに、以前のPoseを無効にしたくないのでコメントアウト。
-    // setPose(null);
-    // setReprojectionError(null);
-    // setPnpError(null);
+    clearAllDepthRefinements();
   }
 
   function handleCadChange(file: File) {
     const nextCadModelUrl = URL.createObjectURL(file);
+    uploadedCadUrlsRef.current.add(nextCadModelUrl);
+    const targetInstance =
+      activeInstance ??
+      instances.find(
+        (instance) => instance.id === previousActiveInstanceIdRef.current,
+      ) ??
+      null;
 
-    if (cadObjectUrlRef.current) {
-      URL.revokeObjectURL(cadObjectUrlRef.current);
+    if (!targetInstance) {
+      const id = `instance-${nextInstanceIdRef.current++}`;
+      const instance = createAnnotationInstance(
+        id,
+        nextInstanceNumberRef.current++,
+        nextCadModelUrl,
+        file.name,
+      );
+      setInstances([instance]);
+      setActiveInstanceId(id);
+      previousActiveInstanceIdRef.current = id;
+      setShowAllPoses(false);
+      clearTransientSelection();
+      return;
     }
-    cadObjectUrlRef.current = nextCadModelUrl;
 
-    setCadModelUrl(nextCadModelUrl);
-    setCadFileName(file.name);
-
-    // CADが変わると、旧CAD上で選択した3D点とそのPnP結果は使えなくなる。
-    setObjectPoint(null);
-    setCorrespondences([]);
-    setEditingCorrespondence(null);
-    setEditingImageOrigin(null);
-    setPose(null);
-    setManualPose(null);
-    setReprojectionError(null);
-    setPnpError(null);
-    clearDepthRefinement();
+    nextPnpRunId(targetInstance.id);
+    nextDepthRunId(targetInstance.id);
+    updateInstance(targetInstance.id, (instance) => ({
+      ...invalidatePoseResult(instance),
+      cadModelUrl: nextCadModelUrl,
+      cadFileName: file.name,
+      correspondences: [],
+    }));
+    previousActiveInstanceIdRef.current = targetInstance.id;
+    setActiveInstanceId(targetInstance.id);
+    setShowAllPoses(false);
+    clearTransientSelection();
   }
 
+  const handleManualPoseChange = useCallback(
+    (nextPose: Pose) => {
+      const instanceId = activeInstanceId;
+      if (!instanceId) {
+        return;
+      }
+      nextDepthRunId(instanceId);
+      updateInstance(instanceId, (instance) => ({
+        ...instance,
+        manualPose: nextPose,
+        depthRefinement: null,
+        depthRefinementError: null,
+        isDepthRefining: false,
+      }));
+    },
+    [activeInstanceId, nextDepthRunId, updateInstance],
+  );
+
+  const restorePnpPose = useCallback(() => {
+    const instanceId = activeInstanceId;
+    if (!instanceId) {
+      return;
+    }
+    nextDepthRunId(instanceId);
+    updateInstance(instanceId, (instance) => ({
+      ...instance,
+      manualPose: null,
+      depthRefinement: null,
+      depthRefinementError: null,
+      isDepthRefining: false,
+    }));
+  }, [activeInstanceId, nextDepthRunId, updateInstance]);
+
   async function handleDepthRefinement() {
-    if (!camera || !pose || !depthSource) {
-      setDepthRefinementError(
-        "PnP pose, camera calibration, and depth image are required.",
-      );
+    if (!camera || !activeInstance?.pose || !depthSource) {
+      if (activeInstance) {
+        updateInstance(activeInstance.id, (instance) => ({
+          ...instance,
+          depthRefinementError:
+            "PnP pose, camera calibration, and depth image are required.",
+        }));
+      }
       return;
     }
 
@@ -281,19 +467,25 @@ function AnnotationPage() {
       (coefficient) => Math.abs(coefficient) > Number.EPSILON,
     );
     if (hasDistortion) {
-      setDepthRefinementError(
-        "Depth refinement currently requires zero distortion coefficients.",
-      );
+      updateInstance(activeInstance.id, (instance) => ({
+        ...instance,
+        depthRefinementError:
+          "Depth refinement currently requires zero distortion coefficients.",
+      }));
       return;
     }
 
-    const initialPose = pose;
+    const instanceId = activeInstance.id;
+    const initialPose = activeInstance.pose;
+    const cadModelUrl = activeInstance.cadModelUrl;
     const currentDepthSource = depthSource;
-    const runId = depthRefinementRunIdRef.current + 1;
-    depthRefinementRunIdRef.current = runId;
-    setIsDepthRefining(true);
-    setDepthRefinement(null);
-    setDepthRefinementError(null);
+    const runId = nextDepthRunId(instanceId);
+    updateInstance(instanceId, (instance) => ({
+      ...instance,
+      isDepthRefining: true,
+      depthRefinement: null,
+      depthRefinementError: null,
+    }));
 
     let renderSession: Awaited<
       ReturnType<typeof createCadDepthRenderSession>
@@ -306,7 +498,6 @@ function AnnotationPage() {
         currentDepthSource.image.width,
         currentDepthSource.image.height,
       );
-
       const initialCadDepth = renderSession.render(initialPose);
       const initialStatistics = analyzeDepthResiduals(
         initialCadDepth,
@@ -325,64 +516,198 @@ function AnnotationPage() {
         currentDepthSource.scaleMmPerValue,
       );
 
-      if (depthRefinementRunIdRef.current !== runId) {
+      if (depthRunIdsRef.current.get(instanceId) !== runId) {
         return;
       }
-
-      setDepthRefinement({
-        deltaZMm: initialStatistics.medianErrorMm,
-        maskCentroid: initialStatistics.maskCentroid,
-        translationOffsetMm: [
-          refinedPose.translation[0] - initialPose.translation[0],
-          refinedPose.translation[1] - initialPose.translation[1],
-          refinedPose.translation[2] - initialPose.translation[2],
-        ],
-        initialStatistics,
-        refinedPose,
-        refinedStatistics,
-      });
+      updateInstance(instanceId, (instance) => ({
+        ...instance,
+        depthRefinement: {
+          deltaZMm: initialStatistics.medianErrorMm,
+          maskCentroid: initialStatistics.maskCentroid,
+          translationOffsetMm: [
+            refinedPose.translation[0] - initialPose.translation[0],
+            refinedPose.translation[1] - initialPose.translation[1],
+            refinedPose.translation[2] - initialPose.translation[2],
+          ],
+          initialStatistics,
+          refinedPose,
+          refinedStatistics,
+        },
+      }));
     } catch (error) {
-      if (depthRefinementRunIdRef.current !== runId) {
+      if (depthRunIdsRef.current.get(instanceId) !== runId) {
         return;
       }
       console.error("Failed to refine translation from depth:", error);
-      setDepthRefinementError(
-        error instanceof Error
-          ? error.message
-          : "Failed to refine translation from depth.",
-      );
+      updateInstance(instanceId, (instance) => ({
+        ...instance,
+        depthRefinementError:
+          error instanceof Error
+            ? error.message
+            : "Failed to refine translation from depth.",
+      }));
     } finally {
       renderSession?.dispose();
-      if (depthRefinementRunIdRef.current === runId) {
-        setIsDepthRefining(false);
+      if (depthRunIdsRef.current.get(instanceId) === runId) {
+        updateInstance(instanceId, (instance) => ({
+          ...instance,
+          isDepthRefining: false,
+        }));
       }
     }
   }
+
+  function selectInstance(id: string) {
+    if (id === activeInstanceId && !showAllPoses) {
+      return;
+    }
+    previousActiveInstanceIdRef.current = id;
+    setActiveInstanceId(id);
+    setShowAllPoses(false);
+    clearTransientSelection();
+  }
+
+  function addInstance() {
+    const source =
+      activeInstance ??
+      instances.find(
+        (instance) => instance.id === previousActiveInstanceIdRef.current,
+      ) ??
+      instances[0];
+    const id = `instance-${nextInstanceIdRef.current++}`;
+    const instance = createAnnotationInstance(
+      id,
+      nextInstanceNumberRef.current++,
+      source?.cadModelUrl,
+      source?.cadFileName,
+    );
+    setInstances((current) => [...current, instance]);
+    previousActiveInstanceIdRef.current = id;
+    setActiveInstanceId(id);
+    setShowAllPoses(false);
+    clearTransientSelection();
+  }
+
+  function deleteInstance(id: string) {
+    const current = instancesRef.current;
+    const deletedIndex = current.findIndex((instance) => instance.id === id);
+    if (deletedIndex < 0) {
+      return;
+    }
+    const remaining = current.filter((instance) => instance.id !== id);
+    setInstances(remaining);
+    nextPnpRunId(id);
+    nextDepthRunId(id);
+
+    if (previousActiveInstanceIdRef.current === id) {
+      const nextRemembered =
+        remaining[Math.min(deletedIndex, remaining.length - 1)] ?? null;
+      previousActiveInstanceIdRef.current = nextRemembered?.id ?? null;
+    }
+
+    if (activeInstanceId === id) {
+      const nextActive =
+        remaining[Math.min(deletedIndex, remaining.length - 1)] ?? null;
+      setActiveInstanceId(nextActive?.id ?? null);
+      clearTransientSelection();
+    }
+  }
+
+  function handleImageChange() {
+    // CADは作業効率のため引き継ぎ、画像に属する対応点と姿勢はすべて初期化する。
+    const source =
+      activeInstance ??
+      instances.find(
+        (instance) => instance.id === previousActiveInstanceIdRef.current,
+      ) ??
+      instances[0];
+    instancesRef.current.forEach((instance) => {
+      nextPnpRunId(instance.id);
+      nextDepthRunId(instance.id);
+    });
+    const id = `instance-${nextInstanceIdRef.current++}`;
+    const instance = createAnnotationInstance(
+      id,
+      1,
+      source?.cadModelUrl,
+      source?.cadFileName,
+    );
+    nextInstanceNumberRef.current = 2;
+    setInstances([instance]);
+    previousActiveInstanceIdRef.current = id;
+    setActiveInstanceId(id);
+    setShowAllPoses(false);
+    clearTransientSelection();
+  }
+
+  function handleShowAllPosesChange(show: boolean) {
+    if (show) {
+      if (activeInstanceId) {
+        previousActiveInstanceIdRef.current = activeInstanceId;
+      }
+      setActiveInstanceId(null);
+      setShowAllPoses(true);
+      clearTransientSelection();
+      return;
+    }
+
+    const restoredId = instances.some(
+      (instance) => instance.id === previousActiveInstanceIdRef.current,
+    )
+      ? previousActiveInstanceIdRef.current
+      : (instances[0]?.id ?? null);
+    previousActiveInstanceIdRef.current = restoredId;
+    setActiveInstanceId(restoredId);
+    setShowAllPoses(false);
+    clearTransientSelection();
+  }
+
+  const poseInstances = useMemo<PoseDisplayInstance[]>(() => {
+    return instances.flatMap((instance) => {
+      const pose = displayedPoseOf(instance);
+      const isActive = instance.id === activeInstanceId;
+      if (!pose || (!showAllPoses && !isActive)) {
+        return [];
+      }
+      return [
+        {
+          id: instance.id,
+          pose,
+          cadModelUrl: instance.cadModelUrl,
+          isActive,
+        },
+      ];
+    });
+  }, [activeInstanceId, instances, showAllPoses]);
+
+  const otherPoseInstances = useMemo(
+    () => poseInstances.filter((instance) => !instance.isActive),
+    [poseInstances],
+  );
 
   return (
     <main className="annotation-page">
       <div className="workspace">
         <ImageViewer
           point={imagePoint}
-          correspondences={correspondences}
+          correspondences={activeInstance?.correspondences ?? []}
           editingCorrespondence={editingCorrespondence}
           editingImageOrigin={editingImageOrigin}
           camera={camera}
-          pose={displayedPose}
-          cadModelUrl={cadModelUrl}
+          poseInstances={poseInstances}
+          showAllPoses={showAllPoses}
+          isPointSelectionEnabled={Boolean(activeInstance)}
           onPointChange={setImagePoint}
-          onImageChange={() => {
-            setImagePoint(null);
-            clearDepthRefinement();
-          }}
+          onImageChange={handleImageChange}
         />
 
         <CadViewer
           point={objectPoint}
-          correspondences={correspondences}
+          correspondences={activeInstance?.correspondences ?? []}
           editingCorrespondence={editingCorrespondence}
-          cadModelUrl={cadModelUrl}
-          cadFileName={cadFileName}
+          cadModelUrl={cadViewerInstance?.cadModelUrl ?? DEFAULT_CAD_MODEL_URL}
+          cadFileName={cadViewerInstance?.cadFileName ?? DEFAULT_CAD_FILE_NAME}
+          isPointSelectionEnabled={Boolean(activeInstance)}
           onPointChange={setObjectPoint}
           onCadChange={handleCadChange}
         />
@@ -390,62 +715,100 @@ function AnnotationPage() {
         <PointCloudViewer
           camera={camera}
           pose={displayedPose}
-          cadModelUrl={cadModelUrl}
+          cadModelUrl={cadViewerInstance?.cadModelUrl ?? DEFAULT_CAD_MODEL_URL}
+          otherPoseInstances={otherPoseInstances}
+          showAllPoses={showAllPoses}
           onDepthSourceChange={handleDepthSourceChange}
           onPoseChange={handleManualPoseChange}
-          isPoseAdjusted={Boolean(manualPose || depthRefinement)}
+          isPoseAdjusted={Boolean(
+            activeInstance?.manualPose || activeInstance?.depthRefinement,
+          )}
           onRestorePnp={restorePnpPose}
         />
       </div>
+
       <div className="annotation-toolbar">
         <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
-
         <div className="correspondence-controls">
           <button
             onClick={addCorrespondence}
-            disabled={!imagePoint || !objectPoint}
+            disabled={!activeInstance || !imagePoint || !objectPoint}
           >
             Add Correspondence
           </button>
           <button
             onClick={handleSolvePnp}
-            disabled={!camera || correspondences.length < 4 || isSolving}
+            disabled={
+              !camera ||
+              !activeInstance ||
+              activeInstance.correspondences.length < 4 ||
+              activeInstance.isSolving
+            }
           >
-            {isSolving ? "Solving..." : "Solve PnP"}
+            {activeInstance?.isSolving ? "Solving..." : "Solve PnP"}
           </button>
         </div>
       </div>
 
       <div className="annotation-results">
         <CorrespondenceList
-          correspondences={correspondences}
+          key={activeInstanceId ?? "no-active-instance"}
+          correspondences={activeInstance?.correspondences ?? []}
           perPointErrors={
-            manualPose || depthRefinement
+            activeInstance?.manualPose || activeInstance?.depthRefinement
               ? null
-              : (reprojectionError?.perPointPx ?? null)
+              : (activeInstance?.reprojectionError?.perPointPx ?? null)
           }
           onRemove={removeCorrespondence}
           onUpdate={updateCorrespondence}
           onEditingChange={handleEditingChange}
         />
-        <EstimatedPosePanel
-          pose={displayedPose}
-          reprojectionError={
-            manualPose || depthRefinement ? null : reprojectionError
-          }
-          pnpError={pnpError}
-          isSolving={isSolving}
-        />
-        <DepthTranslationPanel
-          canRefine={Boolean(
-            camera && pose && depthSource && !manualPose && !isSolving,
-          )}
-          isRefining={isDepthRefining}
-          depthScaleMm={depthSource?.scaleMmPerValue ?? null}
-          result={depthRefinement}
-          errorMessage={depthRefinementError}
-          onRefine={() => void handleDepthRefinement()}
-          onClear={clearDepthRefinement}
+
+        <section className="pose-tools-panel">
+          <EstimatedPosePanel
+            pose={displayedPose}
+            reprojectionError={
+              activeInstance?.manualPose || activeInstance?.depthRefinement
+                ? null
+                : (activeInstance?.reprojectionError ?? null)
+            }
+            pnpError={activeInstance?.pnpError ?? null}
+            isSolving={activeInstance?.isSolving ?? false}
+          />
+          <DepthTranslationPanel
+            canRefine={Boolean(
+              camera &&
+              activeInstance?.pose &&
+              depthSource &&
+              !activeInstance.manualPose &&
+              !activeInstance.isSolving,
+            )}
+            isRefining={activeInstance?.isDepthRefining ?? false}
+            depthScaleMm={depthSource?.scaleMmPerValue ?? null}
+            result={activeInstance?.depthRefinement ?? null}
+            errorMessage={activeInstance?.depthRefinementError ?? null}
+            onRefine={() => void handleDepthRefinement()}
+            onClear={() => {
+              if (activeInstance) {
+                clearDepthRefinement(activeInstance.id);
+              }
+            }}
+          />
+        </section>
+
+        <InstancesPanel
+          instances={instances.map((instance) => ({
+            id: instance.id,
+            number: instance.number,
+            cadFileName: instance.cadFileName,
+            status: instanceStatus(instance),
+            isActive: instance.id === activeInstanceId,
+          }))}
+          showAllPoses={showAllPoses}
+          onShowAllPosesChange={handleShowAllPosesChange}
+          onSelect={selectInstance}
+          onNew={addInstance}
+          onDelete={deleteInstance}
         />
       </div>
     </main>

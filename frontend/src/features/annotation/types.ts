@@ -79,6 +79,13 @@ export type Pose = {
   translation: [number, number, number];
 };
 
+export type PoseDisplayInstance = {
+  id: string;
+  pose: Pose;
+  cadModelUrl: string;
+  isActive: boolean;
+};
+
 export type ReprojectionError = {
   meanPx: number;
   rmsePx: number;

@@ -15,15 +15,21 @@ type DisplaySize = {
   height: number;
 };
 
-import type { Camera, Correspondence, Point2, Pose } from "./types";
+import type {
+  Camera,
+  Correspondence,
+  Point2,
+  PoseDisplayInstance,
+} from "./types";
 type ImageViewerProps = {
   point: Point2 | null;
   correspondences: Correspondence[];
   editingCorrespondence: Correspondence | null;
   editingImageOrigin: Point2 | null;
   camera: Camera | null;
-  pose: Pose | null;
-  cadModelUrl: string;
+  poseInstances: PoseDisplayInstance[];
+  showAllPoses: boolean;
+  isPointSelectionEnabled: boolean;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
   onImageChange: () => void; // 新しい画像を選択したら、
 };
@@ -34,8 +40,9 @@ function ImageViewer({
   editingCorrespondence,
   editingImageOrigin,
   camera,
-  pose,
-  cadModelUrl,
+  poseInstances,
+  showAllPoses,
+  isPointSelectionEnabled,
   onPointChange,
   onImageChange,
 }: ImageViewerProps) {
@@ -51,6 +58,7 @@ function ImageViewer({
   const [showOverlayAxes, setShowOverlayAxes] = useState(true);
   const [showOverlayAxisLines, setShowOverlayAxisLines] = useState(false);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
+  const hasVisiblePose = poseInstances.length > 0;
 
   useEffect(() => {
     // 画面の初回表示時だけ、public 配下の既定画像を表示する。
@@ -107,6 +115,9 @@ function ImageViewer({
   }
 
   function handleImageClick(event: MouseEvent<HTMLImageElement>) {
+    if (!isPointSelectionEnabled) {
+      return;
+    }
     const image = event.currentTarget;
 
     // ブラウザ上で実際に表示されている画像の位置とサイズを取得
@@ -156,7 +167,7 @@ function ImageViewer({
               x={point.x.toFixed(1)}, y={point.y.toFixed(1)}
             </span>
           )}
-          {pose && (
+          {hasVisiblePose && (
             <>
               <label className="overlay-opacity">
                 Overlay
@@ -172,26 +183,30 @@ function ImageViewer({
                 />
                 {overlayOpacity.toFixed(2)}
               </label>
-              <label className="overlay-axes-toggle">
-                <input
-                  type="checkbox"
-                  checked={showOverlayAxes}
-                  onChange={(event) => {
-                    setShowOverlayAxes(event.target.checked);
-                  }}
-                />
-                Coordinate Frame
-              </label>
-              <label className="overlay-axes-toggle">
-                <input
-                  type="checkbox"
-                  checked={showOverlayAxisLines}
-                  onChange={(event) => {
-                    setShowOverlayAxisLines(event.target.checked);
-                  }}
-                />
-                Lines
-              </label>
+              {!showAllPoses && (
+                <>
+                  <label className="overlay-axes-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showOverlayAxes}
+                      onChange={(event) => {
+                        setShowOverlayAxes(event.target.checked);
+                      }}
+                    />
+                    Coordinate Frame
+                  </label>
+                  <label className="overlay-axes-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showOverlayAxisLines}
+                      onChange={(event) => {
+                        setShowOverlayAxisLines(event.target.checked);
+                      }}
+                    />
+                    Lines
+                  </label>
+                </>
+              )}
             </>
           )}
         </div>
@@ -220,7 +235,9 @@ function ImageViewer({
               }
             >
               <img
-                className="image-viewer-image"
+                className={`image-viewer-image${
+                  isPointSelectionEnabled ? "" : " is-selection-disabled"
+                }`}
                 src={imageUrl}
                 alt={fileName ?? "Selected image"}
                 onClick={handleImageClick}
@@ -234,16 +251,16 @@ function ImageViewer({
                 }}
               />
 
-              {camera && pose && imageInfo && (
+              {camera && poseInstances.length > 0 && imageInfo && (
                 <CadOverlay
                   camera={camera}
-                  pose={pose}
+                  instances={poseInstances}
+                  showAllPoses={showAllPoses}
                   imageWidth={imageInfo.width}
                   imageHeight={imageInfo.height}
                   opacity={overlayOpacity}
                   showAxes={showOverlayAxes}
                   showAxisLines={showOverlayAxisLines}
-                  cadModelUrl={cadModelUrl}
                 />
               )}
 
