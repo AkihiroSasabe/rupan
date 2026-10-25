@@ -50,6 +50,16 @@ type CadBounds = {
   size: Point3;
 };
 
+type PointInputValues = Record<keyof Point3, string>;
+
+function pointToInputValues(point: Point3 | null): PointInputValues {
+  return {
+    x: point?.x.toFixed(4) ?? "",
+    y: point?.y.toFixed(4) ?? "",
+    z: point?.z.toFixed(4) ?? "",
+  };
+}
+
 function CadViewer({
   point,
   correspondences,
@@ -72,7 +82,7 @@ function CadViewer({
   // 登録済みCorrespondence marker群
   const markerGroupRef = useRef<THREE.Group | null>(null);
 
-  const currentMarkerRef = useRef<THREE.Mesh | null>(null);
+  const currentMarkerRef = useRef<THREE.Group | null>(null);
   const renderCameraRef = useRef<ViewerCamera | null>(null);
   const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const orthographicCameraRef = useRef<THREE.OrthographicCamera | null>(null);
@@ -88,6 +98,48 @@ function CadViewer({
 
   // CADモデル全体の座標範囲をヘッダーへ表示するための状態
   const [cadBounds, setCadBounds] = useState<CadBounds | null>(null);
+  // 数値入力の途中で空欄や小数点だけになっても編集を続けられるよう、文字列で保持する。
+  const [pointInputValues, setPointInputValues] = useState<PointInputValues>(
+    () => pointToInputValues(point),
+  );
+  const activePointInputAxisRef = useRef<keyof Point3 | null>(null);
+
+  useEffect(() => {
+    const nextValues = pointToInputValues(point);
+    setPointInputValues((current) => {
+      const activeAxis = activePointInputAxisRef.current;
+      return activeAxis
+        ? { ...nextValues, [activeAxis]: current[activeAxis] }
+        : nextValues;
+    });
+  }, [point]);
+
+  function handlePointInputChange(axis: keyof Point3, value: string) {
+    setPointInputValues((current) => ({ ...current, [axis]: value }));
+    if (!point) {
+      return;
+    }
+
+    const inputValue = value.trim();
+    const coordinate = Number(inputValue);
+    if (inputValue === "" || !Number.isFinite(coordinate)) {
+      return;
+    }
+
+    onPointChange({ ...point, [axis]: coordinate });
+  }
+
+  function finishPointInput(axis: keyof Point3) {
+    activePointInputAxisRef.current = null;
+    if (!point) {
+      return;
+    }
+
+    setPointInputValues((current) => ({
+      ...current,
+      [axis]: point[axis].toFixed(4),
+    }));
+  }
 
   /*
    * Three.js sceneの初期化。
@@ -197,22 +249,20 @@ function CadViewer({
     // DirectionalLightのtargetはsceneに追加しないと、位置の更新が反映されない。
     scene.add(directionalLight.target);
 
-    // 現在選択中の点を表すmarker
-    // 登録済みCorrespondenceとは別。
-    // クリック地点を示す赤い球マーカーを準備
-    const currentMarkerGeometry = new THREE.SphereGeometry(
-      1, // The sphere radius
-      16, // widthSegments. The number of horizontal segments. Minimum value is `3`.
-      16, // heightSegments.The number of vertical segments. Minimum value is `2`.
-    );
-
-    const currentMarkerMaterial = new THREE.MeshBasicMaterial({
+    // 現在選択中の点を、赤い3本の直交線で示す。
+    // 登録済みCorrespondenceや編集中のCorrespondenceとは別に管理する。
+    const currentMarker = new THREE.Group();
+    const currentMarkerMaterial = new THREE.LineBasicMaterial({
       color: 0xff0000,
     });
-    const currentMarker = new THREE.Mesh(
-      currentMarkerGeometry,
-      currentMarkerMaterial,
-    );
+    const currentMarkerGeometries = [
+      [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(1, 0, 0)],
+      [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 1, 0)],
+      [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1)],
+    ].map((points) => new THREE.BufferGeometry().setFromPoints(points));
+    currentMarkerGeometries.forEach((geometry) => {
+      currentMarker.add(new THREE.Line(geometry, currentMarkerMaterial));
+    });
     // 最初は非表示
     currentMarker.visible = false;
     scene.add(currentMarker);
@@ -314,7 +364,7 @@ function CadViewer({
         scene.add(axes);
 
         // 現在選択中の点を表すmarkerの大きさを指定
-        currentMarker.scale.setScalar(maxSize * 0.02);
+        currentMarker.scale.setScalar(maxSize * 0.05);
       },
 
       undefined, // loader.load() の onProgress 引数。進捗表示は不要と指定。
@@ -472,7 +522,7 @@ function CadViewer({
       controls.dispose();
       navigationCube.dispose();
 
-      currentMarkerGeometry.dispose();
+      currentMarkerGeometries.forEach((geometry) => geometry.dispose());
       currentMarkerMaterial.dispose();
       // Correspondence markers
       markerGroup.children.forEach((child) => {
@@ -680,21 +730,57 @@ function CadViewer({
         <div>
           <h2>CAD</h2>
 
-          {cadBounds &&
-            // prettier-ignore
-            <span className="image-point-info">
-              {" "}
-              min: ({cadBounds.min.x.toFixed(4)}, {cadBounds.min.y.toFixed(4)}, {cadBounds.min.z.toFixed(4)}){" "}
-              max: ({cadBounds.max.x.toFixed(4)}, {cadBounds.max.y.toFixed(4)}, {cadBounds.max.z.toFixed(4)}){" "}
-              size: ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)}, {cadBounds.size.z.toFixed(4)}){" "}
-            </span>}
-
-          {point && (
-            <span className="image-point-info">
-              {" "}
-              x={point.x.toFixed(4)}, y={point.y.toFixed(4)}, z=
-              {point.z.toFixed(4)}
-            </span>
+          {cadBounds && (
+            <div className="image-point-info cad-bounds">
+              <span>min:</span>
+              <span>
+                ({cadBounds.min.x.toFixed(4)}, {cadBounds.min.y.toFixed(4)},{" "}
+                {cadBounds.min.z.toFixed(4)})
+              </span>
+              <span>max:</span>
+              <span>
+                ({cadBounds.max.x.toFixed(4)}, {cadBounds.max.y.toFixed(4)},{" "}
+                {cadBounds.max.z.toFixed(4)})
+              </span>
+              <span>size:</span>
+              <span>
+                ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)},{" "}
+                {cadBounds.size.z.toFixed(4)})
+              </span>
+              {point && (
+                <>
+                  <span>selected:</span>
+                  <span className="cad-selected-point">
+                    (
+                    {(["x", "y", "z"] as const).map((axis, index) => (
+                      <span key={axis}>
+                        {index > 0 && ", "}
+                        <input
+                          className="cad-coordinate-input"
+                          type="number"
+                          step="0.1"
+                          aria-label={`Selected point ${axis.toUpperCase()}`}
+                          value={pointInputValues[axis]}
+                          onFocus={() => {
+                            activePointInputAxisRef.current = axis;
+                          }}
+                          onChange={(event) =>
+                            handlePointInputChange(axis, event.target.value)
+                          }
+                          onBlur={() => finishPointInput(axis)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.currentTarget.blur();
+                            }
+                          }}
+                        />
+                      </span>
+                    ))}
+                    )
+                  </span>
+                </>
+              )}
+            </div>
           )}
         </div>
 

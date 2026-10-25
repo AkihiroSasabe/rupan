@@ -718,6 +718,43 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   color: #6b7280;
 }
 
+.cad-bounds {
+  display: grid;
+  grid-template-columns: auto max-content;
+  column-gap: 6px;
+
+  width: fit-content;
+
+  font-variant-numeric: tabular-nums;
+}
+
+.cad-bounds > :nth-child(odd) {
+  text-align: right;
+}
+
+.cad-selected-point {
+  white-space: nowrap;
+}
+
+.cad-coordinate-input {
+  box-sizing: border-box;
+  width: 68px;
+  min-width: 0;
+  padding: 1px 3px;
+
+  border: 1px solid #d1d5db;
+  border-radius: 3px;
+
+  color: #374151;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.cad-coordinate-input:focus {
+  border-color: #2563eb;
+  outline: 1px solid #2563eb;
+}
+
 .cad-viewer {
   position: relative;
   overflow: hidden;
