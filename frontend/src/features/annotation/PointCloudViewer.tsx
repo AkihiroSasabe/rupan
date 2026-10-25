@@ -22,6 +22,7 @@ import {
   poseToThreeMatrix,
   ScreenSpacePoseGizmo,
 } from "./ScreenSpacePoseGizmo";
+import ViewerFileHeader from "./ViewerFileHeader";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
@@ -852,68 +853,87 @@ function PointCloudViewer({
 
   return (
     <section className="viewer-panel">
-      <div className="viewer-header point-cloud-header">
-        <div className="point-cloud-header-row">
-          <h2>Point Cloud</h2>
-          {depthImage && (
-            <span className="image-info">
-              Count: {pointCount.toLocaleString()}
-            </span>
-          )}
-          {depthStatistics && (
-            <span
-              className="image-info"
-              title="Statistics for all non-zero depth values before downsampling"
-            >
-              Depth (mm): min{" "}
-              {formatDepthMm(depthStatistics.minValue, depthScaleMm)} · med{" "}
-              {formatDepthMm(depthStatistics.medianValue, depthScaleMm)} · max{" "}
-              {formatDepthMm(depthStatistics.maxValue, depthScaleMm)}
-            </span>
-          )}
-          {pose && (
-            <>
+      <div className="viewer-header">
+        <ViewerFileHeader
+          title="Point Cloud"
+          fileName={depthFileName}
+          accept="image/png,.png"
+          openLabel="Open point cloud source"
+          onFileChange={handleDepthFileChange}
+        />
+
+        <div className="viewer-details-layout">
+          <div className="viewer-details-row">
+            {depthImage && (
+              <span className="image-info">
+                Count: {pointCount.toLocaleString()}
+              </span>
+            )}
+            {depthStatistics && (
+              <span
+                className="image-info"
+                title="Statistics for all non-zero depth values before downsampling"
+              >
+                Depth (mm): min{" "}
+                {formatDepthMm(depthStatistics.minValue, depthScaleMm)} · med{" "}
+                {formatDepthMm(depthStatistics.medianValue, depthScaleMm)} · max{" "}
+                {formatDepthMm(depthStatistics.maxValue, depthScaleMm)}
+              </span>
+            )}
+            {pose && (
               <span className="image-point-info">
                 {isPoseAdjusted ? "Adjusted CAD pose" : "PnP CAD overlay"}
               </span>
-              <span className="image-info">Center: Move · Ring: Rotate</span>
-            </>
-          )}
-          {pose && isPoseAdjusted && (
-            <button type="button" onClick={onRestorePnp}>
-              Restore PnP
-            </button>
-          )}
-        </div>
-
-        <div className="point-cloud-header-row">
-          <label className="point-cloud-control">
-            Point size
-            <input
-              type="range"
-              min="1"
-              max="5"
-              step="1"
-              value={pointSize}
-              onChange={(event) => setPointSize(Number(event.target.value))}
-            />
-            {pointSize} px
-          </label>
-          <label className="point-cloud-control">
-            Stride
-            <select
-              title="1 px uses no downsampling"
-              value={stride}
-              onChange={(event) => setStride(Number(event.target.value))}
-            >
-              <option value={1}>1 px</option>
-              <option value={2}>2 px</option>
-              <option value={3}>3 px</option>
-              <option value={4}>4 px</option>
-              <option value={6}>6 px</option>
-            </select>
-          </label>
-          <label className="projection-control">
+            )}
+            {pose && isPoseAdjusted && (
+              <button type="button" onClick={onRestorePnp}>
+                Restore PnP
+              </button>
+            )}
+            <label className="point-cloud-control">
+              Point size
+              <input
+                type="range"
+                min="1"
+                max="5"
+                step="1"
+                value={pointSize}
+                onChange={(event) => setPointSize(Number(event.target.value))}
+              />
+              {pointSize} px
+            </label>
+            <label className="point-cloud-control">
+              Stride
+              <select
+                title="1 px uses no downsampling"
+                value={stride}
+                onChange={(event) => setStride(Number(event.target.value))}
+              >
+                <option value={1}>1 px</option>
+                <option value={2}>2 px</option>
+                <option value={3}>3 px</option>
+                <option value={4}>4 px</option>
+                <option value={6}>6 px</option>
+              </select>
+            </label>
+            <label className="point-cloud-control">
+              mm/value
+              <input
+                className="depth-scale-input"
+                type="number"
+                min="0.000001"
+                step="0.0001"
+                value={depthScaleMm}
+                onChange={(event) => {
+                  const nextValue = Number(event.target.value);
+                  if (Number.isFinite(nextValue) && nextValue > 0) {
+                    setDepthScaleMm(nextValue);
+                  }
+                }}
+              />
+            </label>
+          </div>
+          <label className="projection-control viewer-header-side-control">
             Projection
             <select
               value={projectionType}
@@ -924,33 +944,6 @@ function PointCloudViewer({
               <option value="orthographic">Orthographic</option>
               <option value="perspective">Perspective</option>
             </select>
-          </label>
-          <label className="point-cloud-control">
-            mm/value
-            <input
-              className="depth-scale-input"
-              type="number"
-              min="0.000001"
-              step="0.0001"
-              value={depthScaleMm}
-              onChange={(event) => {
-                const nextValue = Number(event.target.value);
-                if (Number.isFinite(nextValue) && nextValue > 0) {
-                  setDepthScaleMm(nextValue);
-                }
-              }}
-            />
-          </label>
-          <p className="image-file-name point-cloud-file-name">
-            {depthFileName}
-          </p>
-          <label className="file-button">
-            Open Depth
-            <input
-              type="file"
-              accept="image/png,.png"
-              onChange={handleDepthFileChange}
-            />
           </label>
         </div>
       </div>

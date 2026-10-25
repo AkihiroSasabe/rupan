@@ -434,21 +434,81 @@
 
 .viewer-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+
+  gap: 8px;
 
   padding: 10px 12px;
 
   border-bottom: 1px solid #e5e7eb;
 }
 
+.viewer-title-row {
+  display: flex;
+  align-items: center;
+
+  gap: 8px;
+  min-width: 0;
+}
+
 .viewer-header h2 {
+  flex: 0 0 auto;
+
   margin: 0;
   padding: 0;
 
   border: none;
 
   font-size: 16px;
+}
+
+.viewer-file-name {
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+
+  margin: 0;
+  padding: 3px 7px;
+
+  border-radius: 4px;
+
+  color: #4b5563;
+  background: #f3f4f6;
+
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-details-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.viewer-details-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-details-row .image-info,
+.viewer-details-row .image-point-info,
+.viewer-details-row .overlay-opacity,
+.viewer-details-row .axis-display-control {
+  margin-left: 0;
+}
+
+.cad-details-row {
+  align-items: flex-start;
 }
 
 .image-info {
@@ -460,7 +520,20 @@
 }
 
 .overlay-opacity {
+  display: inline-flex;
+  align-items: center;
+
+  gap: 4px;
   margin-left: 12px;
+
+  color: #4b5563;
+
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.overlay-opacity input[type="range"] {
+  width: 52px;
 }
 
 .axis-display-control {
@@ -480,35 +553,6 @@
   border-radius: 4px;
   background: white;
   font: inherit;
-}
-
-.image-file-name {
-  overflow: hidden;
-
-  margin: 0 12px;
-
-  color: #4b5563;
-
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.point-cloud-header {
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-
-  gap: 8px;
-}
-
-.point-cloud-header-row {
-  display: flex;
-  align-items: center;
-
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
 }
 
 .point-cloud-control {
@@ -544,13 +588,15 @@
   white-space: nowrap;
 }
 
-.depth-scale-input {
-  width: 58px;
+.viewer-header-side-control {
+  display: grid;
+  justify-items: start;
+
+  gap: 2px;
 }
 
-.point-cloud-file-name {
-  max-width: 90px;
-  margin: 0;
+.depth-scale-input {
+  width: 58px;
 }
 
 .point-cloud-viewer {
@@ -593,6 +639,12 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 }
 
 .file-button {
+  position: relative;
+
+  display: inline-flex;
+  align-items: center;
+
+  gap: 5px;
   padding: 6px 12px;
 
   border: 1px solid #d1d5db;
@@ -603,14 +655,39 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   cursor: pointer;
 
   font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .file-button:hover {
   background: #f3f4f6;
 }
 
+.file-button:has(input:focus-visible) {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.viewer-title-row .file-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.file-button-icon {
+  width: 15px;
+  height: 15px;
+}
+
 .file-button input {
-  display: none;
+  position: absolute;
+
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .viewer-content {
@@ -732,11 +809,12 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   text-align: right;
 }
 
-.cad-selected-point {
+.cad-selected-point,
+.selected-point-control {
   white-space: nowrap;
 }
 
-.cad-coordinate-input {
+.viewer-coordinate-input {
   box-sizing: border-box;
   width: 68px;
   min-width: 0;
@@ -750,7 +828,7 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   font-variant-numeric: tabular-nums;
 }
 
-.cad-coordinate-input:focus {
+.viewer-coordinate-input:focus {
   border-color: #2563eb;
   outline: 1px solid #2563eb;
 }

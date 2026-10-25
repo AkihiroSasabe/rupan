@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent } from "react";
 import CadOverlay from "./CadOverlay";
+import ViewerFileHeader from "./ViewerFileHeader";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
 // useEffect: 外部リソースの後始末などを、状態変化に合わせて実行する仕組み
 // ChangeEvent: TypeScript 用の「ファイル入力欄の値が変わったイベント」という型情報
@@ -14,6 +15,15 @@ type DisplaySize = {
   width: number;
   height: number;
 };
+
+type ImagePointInputValues = Record<keyof Point2, string>;
+
+function pointToInputValues(point: Point2 | null): ImagePointInputValues {
+  return {
+    x: point?.x.toFixed(1) ?? "",
+    y: point?.y.toFixed(1) ?? "",
+  };
+}
 
 import type {
   AxisDisplayMode,
@@ -58,8 +68,49 @@ function ImageViewer({
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
   const [axisDisplayMode, setAxisDisplayMode] =
     useState<AxisDisplayMode>("mesh");
+  // 数値入力の途中で空欄や小数点だけになっても編集を続けられるよう、文字列で保持する。
+  const [pointInputValues, setPointInputValues] =
+    useState<ImagePointInputValues>(() => pointToInputValues(point));
+  const activePointInputAxisRef = useRef<keyof Point2 | null>(null);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
   const hasVisiblePose = poseInstances.length > 0;
+
+  useEffect(() => {
+    const nextValues = pointToInputValues(point);
+    setPointInputValues((current) => {
+      const activeAxis = activePointInputAxisRef.current;
+      return activeAxis
+        ? { ...nextValues, [activeAxis]: current[activeAxis] }
+        : nextValues;
+    });
+  }, [point]);
+
+  function handlePointInputChange(axis: keyof Point2, value: string) {
+    setPointInputValues((current) => ({ ...current, [axis]: value }));
+    if (!point) {
+      return;
+    }
+
+    const inputValue = value.trim();
+    const coordinate = Number(inputValue);
+    if (inputValue === "" || !Number.isFinite(coordinate)) {
+      return;
+    }
+
+    onPointChange({ ...point, [axis]: coordinate });
+  }
+
+  function finishPointInput(axis: keyof Point2) {
+    activePointInputAxisRef.current = null;
+    if (!point) {
+      return;
+    }
+
+    setPointInputValues((current) => ({
+      ...current,
+      [axis]: point[axis].toFixed(1),
+    }));
+  }
 
   useEffect(() => {
     // 画面の初回表示時だけ、public 配下の既定画像を表示する。
@@ -154,59 +205,84 @@ function ImageViewer({
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
-        <div>
-          <h2>Image</h2>
+        <ViewerFileHeader
+          title="Image"
+          fileName={fileName}
+          accept="image/*"
+          openLabel="Open image"
+          onFileChange={handleFileChange}
+        />
 
-          {imageInfo && (
-            <span className="image-info">
-              width={imageInfo.width}, height={imageInfo.height}
-            </span>
-          )}
-          {point && (
-            <span className="image-point-info">
-              {" "}
-              x={point.x.toFixed(1)}, y={point.y.toFixed(1)}
-            </span>
-          )}
-          {hasVisiblePose && (
-            <>
-              <label className="overlay-opacity">
-                Overlay
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={overlayOpacity}
-                  onChange={(event) => {
-                    setOverlayOpacity(Number(event.target.value));
-                  }}
-                />
-                {overlayOpacity.toFixed(2)}
-              </label>
-              <label className="axis-display-control">
-                Axes
-                <select
-                  value={axisDisplayMode}
-                  onChange={(event) =>
-                    setAxisDisplayMode(event.target.value as AxisDisplayMode)
-                  }
-                >
-                  <option value="mesh">Arrows</option>
-                  <option value="lines">Lines</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </label>
-            </>
-          )}
-        </div>
-
-        {fileName && <p className="image-file-name">{fileName}</p>}
-
-        <label className="file-button">
-          Open Image
-          <input type="file" accept="image/*" onChange={handleFileChange} />
-        </label>
+        {(imageInfo || point || hasVisiblePose) && (
+          <div className="viewer-details-row">
+            {imageInfo && (
+              <span className="image-info">
+                width: {imageInfo.width}, height: {imageInfo.height}
+              </span>
+            )}
+            {point && (
+              <span className="image-point-info selected-point-control">
+                selected: (
+                {(["x", "y"] as const).map((axis, index) => (
+                  <span key={axis}>
+                    {index > 0 && ", "}
+                    <input
+                      className="viewer-coordinate-input"
+                      type="number"
+                      step="0.1"
+                      aria-label={`Selected point ${axis.toUpperCase()}`}
+                      value={pointInputValues[axis]}
+                      onFocus={() => {
+                        activePointInputAxisRef.current = axis;
+                      }}
+                      onChange={(event) =>
+                        handlePointInputChange(axis, event.target.value)
+                      }
+                      onBlur={() => finishPointInput(axis)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  </span>
+                ))}
+                )
+              </span>
+            )}
+            {hasVisiblePose && (
+              <>
+                <label className="overlay-opacity">
+                  Overlay
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={overlayOpacity}
+                    onChange={(event) => {
+                      setOverlayOpacity(Number(event.target.value));
+                    }}
+                  />
+                  {overlayOpacity.toFixed(2)}
+                </label>
+                <label className="axis-display-control">
+                  Axes
+                  <select
+                    value={axisDisplayMode}
+                    onChange={(event) =>
+                      setAxisDisplayMode(event.target.value as AxisDisplayMode)
+                    }
+                  >
+                    <option value="mesh">Arrows</option>
+                    <option value="lines">Lines</option>
+                    <option value="hidden">Hidden</option>
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="viewer-content">

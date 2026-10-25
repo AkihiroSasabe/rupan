@@ -30,6 +30,7 @@ import {
   type ProjectionType,
   type ViewerCamera,
 } from "./viewerProjection";
+import ViewerFileHeader from "./ViewerFileHeader";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと
@@ -727,66 +728,70 @@ function CadViewer({
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
-        <div>
-          <h2>CAD</h2>
+        <ViewerFileHeader
+          title="CAD"
+          fileName={cadFileName}
+          accept=".glb,model/gltf-binary"
+          openLabel="Open CAD model"
+          onFileChange={handleFileChange}
+        />
 
-          {cadBounds && (
-            <div className="image-point-info cad-bounds">
-              <span>min:</span>
-              <span>
-                ({cadBounds.min.x.toFixed(4)}, {cadBounds.min.y.toFixed(4)},{" "}
-                {cadBounds.min.z.toFixed(4)})
-              </span>
-              <span>max:</span>
-              <span>
-                ({cadBounds.max.x.toFixed(4)}, {cadBounds.max.y.toFixed(4)},{" "}
-                {cadBounds.max.z.toFixed(4)})
-              </span>
-              <span>size:</span>
-              <span>
-                ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)},{" "}
-                {cadBounds.size.z.toFixed(4)})
-              </span>
-              {point && (
-                <>
-                  <span>selected:</span>
-                  <span className="cad-selected-point">
-                    (
-                    {(["x", "y", "z"] as const).map((axis, index) => (
-                      <span key={axis}>
-                        {index > 0 && ", "}
-                        <input
-                          className="cad-coordinate-input"
-                          type="number"
-                          step="0.1"
-                          aria-label={`Selected point ${axis.toUpperCase()}`}
-                          value={pointInputValues[axis]}
-                          onFocus={() => {
-                            activePointInputAxisRef.current = axis;
-                          }}
-                          onChange={(event) =>
-                            handlePointInputChange(axis, event.target.value)
-                          }
-                          onBlur={() => finishPointInput(axis)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.currentTarget.blur();
+        <div className="viewer-details-layout">
+          <div className="viewer-details-row cad-details-row">
+            {cadBounds && (
+              <div className="image-point-info cad-bounds">
+                <span>min:</span>
+                <span>
+                  ({cadBounds.min.x.toFixed(4)}, {cadBounds.min.y.toFixed(4)},{" "}
+                  {cadBounds.min.z.toFixed(4)})
+                </span>
+                <span>max:</span>
+                <span>
+                  ({cadBounds.max.x.toFixed(4)}, {cadBounds.max.y.toFixed(4)},{" "}
+                  {cadBounds.max.z.toFixed(4)})
+                </span>
+                <span>size:</span>
+                <span>
+                  ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)},{" "}
+                  {cadBounds.size.z.toFixed(4)})
+                </span>
+                {point && (
+                  <>
+                    <span>selected:</span>
+                    <span className="cad-selected-point">
+                      (
+                      {(["x", "y", "z"] as const).map((axis, index) => (
+                        <span key={axis}>
+                          {index > 0 && ", "}
+                          <input
+                            className="viewer-coordinate-input"
+                            type="number"
+                            step="0.1"
+                            aria-label={`Selected point ${axis.toUpperCase()}`}
+                            value={pointInputValues[axis]}
+                            onFocus={() => {
+                              activePointInputAxisRef.current = axis;
+                            }}
+                            onChange={(event) =>
+                              handlePointInputChange(axis, event.target.value)
                             }
-                          }}
-                        />
-                      </span>
-                    ))}
-                    )
-                  </span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div>
-          <p className="image-file-name">{cadFileName}</p>
-          <label className="projection-control">
+                            onBlur={() => finishPointInput(axis)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.currentTarget.blur();
+                              }
+                            }}
+                          />
+                        </span>
+                      ))}
+                      )
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <label className="projection-control viewer-header-side-control">
             Projection
             <select
               value={projectionType}
@@ -797,14 +802,6 @@ function CadViewer({
               <option value="orthographic">Orthographic</option>
               <option value="perspective">Perspective</option>
             </select>
-          </label>
-          <label className="file-button">
-            Open CAD
-            <input
-              type="file"
-              accept=".glb,model/gltf-binary"
-              onChange={handleFileChange}
-            />
           </label>
         </div>
       </div>
