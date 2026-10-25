@@ -223,6 +223,16 @@ function CadOverlay({
           const maxSize = Math.max(size.x, size.y, size.z);
           const axes = new THREE.AxesHelper(maxSize * 0.5);
           axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
+          const axisMaterials = Array.isArray(axes.material)
+            ? axes.material
+            : [axes.material];
+          axisMaterials.forEach((material) => {
+            material.transparent = true;
+            material.depthTest = false;
+            material.depthWrite = false;
+            material.needsUpdate = true;
+          });
+          axes.renderOrder = 2;
           axes.visible = Boolean(
             (current?.isActive || showAllPosesRef.current) &&
             axisDisplayModeRef.current === "lines",
