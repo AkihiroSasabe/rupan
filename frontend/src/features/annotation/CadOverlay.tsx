@@ -4,7 +4,11 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 import { poseToThreeMatrix } from "./ScreenSpacePoseGizmo";
-import type { Camera, PoseDisplayInstance } from "./types";
+import type {
+  AxisDisplayMode,
+  Camera,
+  PoseDisplayInstance,
+} from "./types";
 
 type CadOverlayProps = {
   camera: Camera;
@@ -13,8 +17,7 @@ type CadOverlayProps = {
   imageWidth: number;
   imageHeight: number;
   opacity: number;
-  showAxes: boolean;
-  showAxisLines: boolean;
+  axisDisplayMode: AxisDisplayMode;
 };
 
 function disposeObject(object: THREE.Object3D) {
@@ -37,8 +40,7 @@ function CadOverlay({
   imageWidth,
   imageHeight,
   opacity,
-  showAxes,
-  showAxisLines,
+  axisDisplayMode,
 }: CadOverlayProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -46,13 +48,11 @@ function CadOverlay({
   const rootsRef = useRef(new Map<string, THREE.Group>());
   const instanceStateRef = useRef(instances);
   const opacityRef = useRef(opacity);
-  const showAxesRef = useRef(showAxes);
-  const showAxisLinesRef = useRef(showAxisLines);
+  const axisDisplayModeRef = useRef(axisDisplayMode);
   const showAllPosesRef = useRef(showAllPoses);
   instanceStateRef.current = instances;
   opacityRef.current = opacity;
-  showAxesRef.current = showAxes;
-  showAxisLinesRef.current = showAxisLines;
+  axisDisplayModeRef.current = axisDisplayMode;
   showAllPosesRef.current = showAllPoses;
 
   // 姿勢変更だけではCADを読み直さないよう、IDとCAD URLだけを依存値にする。
@@ -225,7 +225,7 @@ function CadOverlay({
           axes.setColors(0xff0000, 0x00ff00, 0x0000ff);
           axes.visible = Boolean(
             (current?.isActive || showAllPosesRef.current) &&
-            showAxisLinesRef.current,
+            axisDisplayModeRef.current === "lines",
           );
           axes.userData.isAxisLines = true;
 
@@ -270,8 +270,8 @@ function CadOverlay({
                 (item) => item.id === instance.id,
               );
               coordinateFrame.visible = Boolean(
-                showAllPosesRef.current ||
-                (current?.isActive && showAxesRef.current),
+                (current?.isActive || showAllPosesRef.current) &&
+                axisDisplayModeRef.current === "mesh",
               );
             },
             undefined,
@@ -322,14 +322,16 @@ function CadOverlay({
           });
         }
         if (object.userData.isAxisLines) {
-          object.visible = (instance.isActive || showAllPoses) && showAxisLines;
+          object.visible =
+            (instance.isActive || showAllPoses) && axisDisplayMode === "lines";
         }
         if (object.userData.isCoordinateFrame) {
-          object.visible = showAllPoses || (instance.isActive && showAxes);
+          object.visible =
+            (instance.isActive || showAllPoses) && axisDisplayMode === "mesh";
         }
       });
     });
-  }, [instances, opacity, showAllPoses, showAxes, showAxisLines]);
+  }, [axisDisplayMode, instances, opacity, showAllPoses]);
 
   return <div ref={containerRef} className="cad-overlay" />;
 }

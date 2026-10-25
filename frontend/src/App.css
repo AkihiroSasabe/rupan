@@ -463,12 +463,23 @@
   margin-left: 12px;
 }
 
-.overlay-axes-toggle {
+.axis-display-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: 12px;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.overlay-axes-toggle input {
-  margin-right: 4px;
+.axis-display-control select {
+  min-width: 0;
+  padding: 3px 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: white;
+  font: inherit;
 }
 
 .image-file-name {

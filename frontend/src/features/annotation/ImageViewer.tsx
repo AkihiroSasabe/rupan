@@ -16,6 +16,7 @@ type DisplaySize = {
 };
 
 import type {
+  AxisDisplayMode,
   Camera,
   Correspondence,
   Point2,
@@ -55,8 +56,8 @@ function ImageViewer({
     null,
   );
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
-  const [showOverlayAxes, setShowOverlayAxes] = useState(true);
-  const [showOverlayAxisLines, setShowOverlayAxisLines] = useState(false);
+  const [axisDisplayMode, setAxisDisplayMode] =
+    useState<AxisDisplayMode>("mesh");
   const imageStageRef = useRef<HTMLDivElement | null>(null);
   const hasVisiblePose = poseInstances.length > 0;
 
@@ -183,30 +184,19 @@ function ImageViewer({
                 />
                 {overlayOpacity.toFixed(2)}
               </label>
-              {!showAllPoses && (
-                <>
-                  <label className="overlay-axes-toggle">
-                    <input
-                      type="checkbox"
-                      checked={showOverlayAxes}
-                      onChange={(event) => {
-                        setShowOverlayAxes(event.target.checked);
-                      }}
-                    />
-                    Coordinate Frame
-                  </label>
-                  <label className="overlay-axes-toggle">
-                    <input
-                      type="checkbox"
-                      checked={showOverlayAxisLines}
-                      onChange={(event) => {
-                        setShowOverlayAxisLines(event.target.checked);
-                      }}
-                    />
-                    Lines
-                  </label>
-                </>
-              )}
+              <label className="axis-display-control">
+                Axes
+                <select
+                  value={axisDisplayMode}
+                  onChange={(event) =>
+                    setAxisDisplayMode(event.target.value as AxisDisplayMode)
+                  }
+                >
+                  <option value="mesh">Arrows</option>
+                  <option value="lines">Lines</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </label>
             </>
           )}
         </div>
@@ -259,8 +249,7 @@ function ImageViewer({
                   imageWidth={imageInfo.width}
                   imageHeight={imageInfo.height}
                   opacity={overlayOpacity}
-                  showAxes={showOverlayAxes}
-                  showAxisLines={showOverlayAxisLines}
+                  axisDisplayMode={axisDisplayMode}
                 />
               )}
 

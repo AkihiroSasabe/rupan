@@ -86,6 +86,8 @@ export type PoseDisplayInstance = {
   isActive: boolean;
 };
 
+export type AxisDisplayMode = "mesh" | "lines" | "hidden";
+
 export type ReprojectionError = {
   meanPx: number;
   rmsePx: number;
