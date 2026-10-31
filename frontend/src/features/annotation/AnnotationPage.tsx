@@ -6,7 +6,6 @@ import PointCloudViewer from "./PointCloudViewer";
 import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
 import EstimatedPosePanel from "./EstimatedPosePanel";
-import DepthTranslationPanel from "./DepthTranslationPanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
@@ -14,9 +13,18 @@ import type { DepthImage } from "./depthPng";
 import {
   analyzeDepthResiduals,
   createMaskCentroidRayPose,
-  type DepthTranslationRefinementResult,
 } from "./depthTranslationRefinement";
 import { cameraFromJson } from "./types";
+import { calculateReprojectionError, posesEqual } from "./poseMath";
+import {
+  clearRefinementHistory,
+  commitPose,
+  createPoseHistory,
+  redoPose,
+  undoPose,
+  type PoseHistory,
+} from "./poseHistory";
+import { useDepthStatistics, type DepthSource } from "./useDepthStatistics";
 import type {
   Point2,
   Point3,
@@ -24,7 +32,6 @@ import type {
   Camera,
   Pose,
   PoseDisplayInstance,
-  ReprojectionError,
 } from "./types";
 
 const DEFAULT_CAD_MODEL_URL = "/models/sample.glb";
@@ -36,12 +43,9 @@ type AnnotationInstance = {
   cadModelUrl: string;
   cadFileName: string;
   correspondences: Correspondence[];
-  pose: Pose | null;
-  manualPose: Pose | null;
-  depthRefinement: DepthTranslationRefinementResult | null;
+  poseHistory: PoseHistory;
   depthRefinementError: string | null;
   isDepthRefining: boolean;
-  reprojectionError: ReprojectionError | null;
   pnpError: string | null;
   isSolving: boolean;
 };
@@ -58,12 +62,9 @@ function createAnnotationInstance(
     cadModelUrl,
     cadFileName,
     correspondences: [],
-    pose: null,
-    manualPose: null,
-    depthRefinement: null,
+    poseHistory: createPoseHistory(),
     depthRefinementError: null,
     isDepthRefining: false,
-    reprojectionError: null,
     pnpError: null,
     isSolving: false,
   };
@@ -73,11 +74,7 @@ function displayedPoseOf(instance: AnnotationInstance | null): Pose | null {
   if (!instance) {
     return null;
   }
-  return (
-    instance.manualPose ??
-    instance.depthRefinement?.refinedPose ??
-    instance.pose
-  );
+  return instance.poseHistory.present.pose;
 }
 
 function instanceStatus(instance: AnnotationInstance): string {
@@ -90,10 +87,16 @@ function instanceStatus(instance: AnnotationInstance): string {
   if (instance.pnpError || instance.depthRefinementError) {
     return "Error";
   }
-  if (instance.manualPose || instance.depthRefinement) {
+  if (
+    instance.poseHistory.present.pose &&
+    !posesEqual(
+      instance.poseHistory.present.pose,
+      instance.poseHistory.present.pnpPose,
+    )
+  ) {
     return "Adjusted";
   }
-  if (instance.pose) {
+  if (instance.poseHistory.present.pose) {
     return "Pose estimated";
   }
   if (instance.correspondences.length > 0) {
@@ -127,10 +130,7 @@ function AnnotationPage() {
   const [editingImageOrigin, setEditingImageOrigin] = useState<Point2 | null>(
     null,
   );
-  const [depthSource, setDepthSource] = useState<{
-    image: DepthImage;
-    scaleMmPerValue: number;
-  } | null>(null);
+  const [depthSource, setDepthSource] = useState<DepthSource | null>(null);
   const [camera, setCamera] = useState<Camera | null>(null);
 
   instancesRef.current = instances;
@@ -144,6 +144,24 @@ function AnnotationPage() {
     ) ??
     null;
   const displayedPose = displayedPoseOf(activeInstance);
+  const activeCorrespondences = activeInstance?.correspondences;
+  const reprojectionError = useMemo(
+    () =>
+      displayedPose && camera && activeCorrespondences
+        ? calculateReprojectionError(
+            displayedPose,
+            camera,
+            activeCorrespondences,
+          )
+        : null,
+    [displayedPose, camera, activeCorrespondences],
+  );
+  const depthEvaluation = useDepthStatistics(
+    displayedPose,
+    camera,
+    activeInstance?.cadModelUrl ?? null,
+    depthSource,
+  );
 
   const updateInstance = useCallback(
     (
@@ -178,25 +196,12 @@ function AnnotationPage() {
     setEditingImageOrigin(null);
   }, []);
 
-  const clearDepthRefinement = useCallback(
-    (id: string) => {
-      nextDepthRunId(id);
-      updateInstance(id, (instance) => ({
-        ...instance,
-        depthRefinement: null,
-        depthRefinementError: null,
-        isDepthRefining: false,
-      }));
-    },
-    [nextDepthRunId, updateInstance],
-  );
-
   const clearAllDepthRefinements = useCallback(() => {
     instancesRef.current.forEach((instance) => nextDepthRunId(instance.id));
     setInstances((current) =>
       current.map((instance) => ({
         ...instance,
-        depthRefinement: null,
+        poseHistory: clearRefinementHistory(instance.poseHistory),
         depthRefinementError: null,
         isDepthRefining: false,
       })),
@@ -252,12 +257,9 @@ function AnnotationPage() {
   function invalidatePoseResult(instance: AnnotationInstance) {
     return {
       ...instance,
-      pose: null,
-      manualPose: null,
-      depthRefinement: null,
+      poseHistory: createPoseHistory(),
       depthRefinementError: null,
       isDepthRefining: false,
-      reprojectionError: null,
       pnpError: null,
       isSolving: false,
     };
@@ -336,7 +338,6 @@ function AnnotationPage() {
       ...instance,
       isSolving: true,
       pnpError: null,
-      depthRefinement: null,
       depthRefinementError: null,
       isDepthRefining: false,
     }));
@@ -348,9 +349,11 @@ function AnnotationPage() {
       }
       updateInstance(instanceId, (instance) => ({
         ...instance,
-        pose: estimatedResult.pose,
-        manualPose: null,
-        reprojectionError: estimatedResult.reprojectionError,
+        poseHistory: commitPose(instance.poseHistory, {
+          pnpPose: estimatedResult.pose,
+          pose: estimatedResult.pose,
+          refinement: null,
+        }),
       }));
     } catch (error) {
       if (pnpRunIdsRef.current.get(instanceId) !== runId) {
@@ -358,9 +361,6 @@ function AnnotationPage() {
       }
       updateInstance(instanceId, (instance) => ({
         ...instance,
-        pose: null,
-        manualPose: null,
-        reprojectionError: null,
         pnpError: error instanceof Error ? error.message : "Unknown PnP error",
       }));
     } finally {
@@ -374,6 +374,10 @@ function AnnotationPage() {
   }
 
   function handleCameraChange(newCamera: Camera) {
+    instancesRef.current.forEach((instance) => nextPnpRunId(instance.id));
+    setInstances((current) =>
+      current.map((instance) => ({ ...instance, isSolving: false })),
+    );
     setCamera(newCamera);
     clearAllDepthRefinements();
   }
@@ -419,21 +423,30 @@ function AnnotationPage() {
   }
 
   const handleManualPoseChange = useCallback(
-    (nextPose: Pose) => {
+    (nextPose: Pose, replaceCurrent = false) => {
       const instanceId = activeInstanceId;
       if (!instanceId) {
         return;
       }
+      nextPnpRunId(instanceId);
       nextDepthRunId(instanceId);
       updateInstance(instanceId, (instance) => ({
         ...instance,
-        manualPose: nextPose,
-        depthRefinement: null,
+        poseHistory: commitPose(
+          instance.poseHistory,
+          {
+            ...instance.poseHistory.present,
+            pose: nextPose,
+          },
+          replaceCurrent,
+        ),
         depthRefinementError: null,
         isDepthRefining: false,
+        pnpError: null,
+        isSolving: false,
       }));
     },
-    [activeInstanceId, nextDepthRunId, updateInstance],
+    [activeInstanceId, nextPnpRunId, nextDepthRunId, updateInstance],
   );
 
   const restorePnpPose = useCallback(() => {
@@ -444,15 +457,66 @@ function AnnotationPage() {
     nextDepthRunId(instanceId);
     updateInstance(instanceId, (instance) => ({
       ...instance,
-      manualPose: null,
-      depthRefinement: null,
+      poseHistory: commitPose(instance.poseHistory, {
+        ...instance.poseHistory.present,
+        pose: instance.poseHistory.present.pnpPose,
+        refinement: null,
+      }),
       depthRefinementError: null,
       isDepthRefining: false,
     }));
   }, [activeInstanceId, nextDepthRunId, updateInstance]);
 
+  const navigatePoseHistory = useCallback(
+    (direction: "undo" | "redo") => {
+      if (!activeInstanceId) return;
+      nextPnpRunId(activeInstanceId);
+      nextDepthRunId(activeInstanceId);
+      updateInstance(activeInstanceId, (instance) => ({
+        ...instance,
+        poseHistory:
+          direction === "undo"
+            ? undoPose(instance.poseHistory)
+            : redoPose(instance.poseHistory),
+        depthRefinementError: null,
+        pnpError: null,
+        isSolving: false,
+        isDepthRefining: false,
+      }));
+    },
+    [activeInstanceId, nextDepthRunId, nextPnpRunId, updateInstance],
+  );
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.closest("input, textarea, select") || target.isContentEditable)
+      )
+        return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const undo = key === "z" && !event.shiftKey;
+      const redo = (key === "z" && event.shiftKey) || key === "y";
+      const history = activeInstance?.poseHistory;
+      if (
+        (!undo && !redo) ||
+        !history ||
+        activeInstance.isSolving ||
+        activeInstance.isDepthRefining
+      )
+        return;
+      if ((undo ? history.past : history.future).length === 0) return;
+      event.preventDefault();
+      navigatePoseHistory(undo ? "undo" : "redo");
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeInstance, navigatePoseHistory]);
+
   async function handleDepthRefinement() {
-    if (!camera || !activeInstance?.pose || !depthSource) {
+    if (!camera || !activeInstance || !displayedPose || !depthSource) {
       if (activeInstance) {
         updateInstance(activeInstance.id, (instance) => ({
           ...instance,
@@ -476,14 +540,13 @@ function AnnotationPage() {
     }
 
     const instanceId = activeInstance.id;
-    const initialPose = activeInstance.pose;
+    const initialPose = displayedPose;
     const cadModelUrl = activeInstance.cadModelUrl;
     const currentDepthSource = depthSource;
     const runId = nextDepthRunId(instanceId);
     updateInstance(instanceId, (instance) => ({
       ...instance,
       isDepthRefining: true,
-      depthRefinement: null,
       depthRefinementError: null,
     }));
 
@@ -521,18 +584,22 @@ function AnnotationPage() {
       }
       updateInstance(instanceId, (instance) => ({
         ...instance,
-        depthRefinement: {
-          deltaZMm: initialStatistics.medianErrorMm,
-          maskCentroid: initialStatistics.maskCentroid,
-          translationOffsetMm: [
-            refinedPose.translation[0] - initialPose.translation[0],
-            refinedPose.translation[1] - initialPose.translation[1],
-            refinedPose.translation[2] - initialPose.translation[2],
-          ],
-          initialStatistics,
-          refinedPose,
-          refinedStatistics,
-        },
+        poseHistory: commitPose(instance.poseHistory, {
+          ...instance.poseHistory.present,
+          pose: refinedPose,
+          refinement: {
+            deltaZMm: initialStatistics.medianErrorMm,
+            maskCentroid: initialStatistics.maskCentroid,
+            translationOffsetMm: [
+              refinedPose.translation[0] - initialPose.translation[0],
+              refinedPose.translation[1] - initialPose.translation[1],
+              refinedPose.translation[2] - initialPose.translation[2],
+            ],
+            initialStatistics,
+            refinedPose,
+            refinedStatistics,
+          },
+        }),
       }));
     } catch (error) {
       if (depthRunIdsRef.current.get(instanceId) !== runId) {
@@ -720,10 +787,6 @@ function AnnotationPage() {
           showAllPoses={showAllPoses}
           onDepthSourceChange={handleDepthSourceChange}
           onPoseChange={handleManualPoseChange}
-          isPoseAdjusted={Boolean(
-            activeInstance?.manualPose || activeInstance?.depthRefinement,
-          )}
-          onRestorePnp={restorePnpPose}
         />
       </div>
 
@@ -754,11 +817,7 @@ function AnnotationPage() {
         <CorrespondenceList
           key={activeInstanceId ?? "no-active-instance"}
           correspondences={activeInstance?.correspondences ?? []}
-          perPointErrors={
-            activeInstance?.manualPose || activeInstance?.depthRefinement
-              ? null
-              : (activeInstance?.reprojectionError?.perPointPx ?? null)
-          }
+          perPointErrors={reprojectionError?.perPointPx ?? null}
           onRemove={removeCorrespondence}
           onUpdate={updateCorrespondence}
           onEditingChange={handleEditingChange}
@@ -766,33 +825,40 @@ function AnnotationPage() {
 
         <section className="pose-tools-panel">
           <EstimatedPosePanel
+            key={activeInstanceId ?? "no-active-instance"}
             pose={displayedPose}
-            reprojectionError={
-              activeInstance?.manualPose || activeInstance?.depthRefinement
-                ? null
-                : (activeInstance?.reprojectionError ?? null)
-            }
+            reprojectionError={reprojectionError}
             pnpError={activeInstance?.pnpError ?? null}
             isSolving={activeInstance?.isSolving ?? false}
-          />
-          <DepthTranslationPanel
+            isRefining={activeInstance?.isDepthRefining ?? false}
+            canRestore={Boolean(
+              activeInstance?.poseHistory.present.pnpPose &&
+              !posesEqual(
+                displayedPose,
+                activeInstance.poseHistory.present.pnpPose,
+              ),
+            )}
             canRefine={Boolean(
               camera &&
-              activeInstance?.pose &&
+              displayedPose &&
               depthSource &&
-              !activeInstance.manualPose &&
-              !activeInstance.isSolving,
+              !Object.values(camera.distortion).some(
+                (value) => Math.abs(value) > Number.EPSILON,
+              ),
             )}
-            isRefining={activeInstance?.isDepthRefining ?? false}
-            depthScaleMm={depthSource?.scaleMmPerValue ?? null}
-            result={activeInstance?.depthRefinement ?? null}
-            errorMessage={activeInstance?.depthRefinementError ?? null}
+            canUndo={Boolean(activeInstance?.poseHistory.past.length)}
+            canRedo={Boolean(activeInstance?.poseHistory.future.length)}
+            onPoseChange={handleManualPoseChange}
+            onRestorePnp={restorePnpPose}
             onRefine={() => void handleDepthRefinement()}
-            onClear={() => {
-              if (activeInstance) {
-                clearDepthRefinement(activeInstance.id);
-              }
-            }}
+            onUndo={() => navigatePoseHistory("undo")}
+            onRedo={() => navigatePoseHistory("redo")}
+            depthStatistics={depthEvaluation.statistics}
+            isEvaluatingDepth={depthEvaluation.isCalculating}
+            depthError={
+              activeInstance?.depthRefinementError ?? depthEvaluation.error
+            }
+            hasDepthSource={Boolean(depthSource)}
           />
         </section>
 

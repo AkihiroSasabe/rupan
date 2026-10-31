@@ -35,8 +35,6 @@ type PointCloudViewerProps = {
     depthScaleMm: number,
   ) => void;
   onPoseChange: (pose: Pose) => void;
-  isPoseAdjusted: boolean;
-  onRestorePnp: () => void;
 };
 
 type PointCloudGeometry = {
@@ -249,8 +247,6 @@ function PointCloudViewer({
   showAllPoses,
   onDepthSourceChange,
   onPoseChange,
-  isPoseAdjusted,
-  onRestorePnp,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -879,16 +875,6 @@ function PointCloudViewer({
                 {formatDepthMm(depthStatistics.medianValue, depthScaleMm)} · max{" "}
                 {formatDepthMm(depthStatistics.maxValue, depthScaleMm)}
               </span>
-            )}
-            {pose && (
-              <span className="image-point-info">
-                {isPoseAdjusted ? "Adjusted CAD pose" : "PnP CAD overlay"}
-              </span>
-            )}
-            {pose && isPoseAdjusted && (
-              <button type="button" onClick={onRestorePnp}>
-                Restore PnP
-              </button>
             )}
             <label className="point-cloud-control">
               Point size

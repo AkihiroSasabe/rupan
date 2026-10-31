@@ -1,101 +1,45 @@
-import type { DepthTranslationRefinementResult } from "./depthTranslationRefinement";
+import type { DepthResidualStatistics } from "./depthTranslationRefinement";
 
 type DepthTranslationPanelProps = {
-  canRefine: boolean;
-  isRefining: boolean;
-  depthScaleMm: number | null;
-  result: DepthTranslationRefinementResult | null;
+  statistics: DepthResidualStatistics | null;
+  isCalculating: boolean;
   errorMessage: string | null;
-  onRefine: () => void;
-  onClear: () => void;
+  hasDepthSource: boolean;
 };
 
 function DepthTranslationPanel({
-  canRefine,
-  isRefining,
-  depthScaleMm,
-  result,
+  statistics,
+  isCalculating,
   errorMessage,
-  onRefine,
-  onClear,
+  hasDepthSource,
 }: DepthTranslationPanelProps) {
   return (
-    <section className="depth-refinement-panel">
-      <div className="depth-refinement-heading">
-        <h3>Depth Translation</h3>
-        {depthScaleMm !== null && (
-          <span className="image-info">{depthScaleMm} mm/value</span>
-        )}
-      </div>
-
-      <div className="depth-refinement-actions">
-        <button onClick={onRefine} disabled={!canRefine || isRefining}>
-          {isRefining ? "Refining..." : "Refine along mask-centroid ray"}
-        </button>
-        {result && (
-          <button onClick={onClear} disabled={isRefining}>
-            Restore PnP
-          </button>
-        )}
-      </div>
-
-      {errorMessage && <div className="pnp-error">{errorMessage}</div>}
-
-      {!result && !errorMessage && (
-        <p className="empty-result">
-          {!canRefine
-            ? "PnP pose and depth image are required."
-            : "The correction has not been calculated."}
+    <div>
+      {errorMessage ? (
+        <div className="pnp-error">{errorMessage}</div>
+      ) : isCalculating ? (
+        <p className="empty-result" role="status">
+          Recalculating depth error...
         </p>
-      )}
-
-      {result && (
-        <div className="depth-refinement-values">
+      ) : statistics ? (
+        <div className="pose-metric-values">
           <p>
-            <span>Median depth error</span>
-            <strong>{result.deltaZMm.toFixed(3)} mm</strong>
+            <span>Depth median absolute error</span>
+            <strong>{statistics.medianAbsoluteErrorMm.toFixed(3)} mm</strong>
           </p>
-          <p>
-            <span>Mask centroid</span>
-            <strong>
-              ({result.maskCentroid.x.toFixed(2)},{" "}
-              {result.maskCentroid.y.toFixed(2)}) px
-            </strong>
-          </p>
-          <p>
-            <span>Translation offset</span>
-            <strong>
-              {result.translationOffsetMm
-                .map((value) => value.toFixed(3))
-                .join("  ")}{" "}
-              mm
-            </strong>
-          </p>
-          <p>
-            <span>Valid depth</span>
-            <strong>
-              {result.initialStatistics.validDepthPixelCount.toLocaleString()} /{" "}
-              {result.initialStatistics.maskPixelCount.toLocaleString()} (
-              {(result.initialStatistics.validDepthRatio * 100).toFixed(1)}
-              %)
-            </strong>
-          </p>
-          <p>
-            <span>Median |error|</span>
-            <strong>
-              {result.initialStatistics.medianAbsoluteErrorMm.toFixed(3)} →{" "}
-              {result.refinedStatistics.medianAbsoluteErrorMm.toFixed(3)} mm
-            </strong>
-          </p>
-          <p>
-            <span>Residual median</span>
-            <strong>
-              {result.refinedStatistics.medianErrorMm.toFixed(3)} mm
-            </strong>
+          <p title="Median of observed depth minus rendered CAD depth. Positive: observed surface is farther away; negative: closer.">
+            <span>Depth median signed error</span>
+            <strong>{statistics.medianErrorMm.toFixed(3)} mm</strong>
           </p>
         </div>
+      ) : (
+        <p className="empty-result">
+          {hasDepthSource
+            ? "Camera calibration is required."
+            : "Load a depth image to evaluate the current pose."}
+        </p>
       )}
-    </section>
+    </div>
   );
 }
 

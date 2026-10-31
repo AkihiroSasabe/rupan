@@ -199,16 +199,11 @@
   overflow: auto;
 }
 
-.depth-refinement-panel {
-  overflow: auto;
-}
-
 .pose-tools-panel {
   overflow: auto;
 }
 
-.pose-tools-panel > .pose-result,
-.pose-tools-panel > .depth-refinement-panel {
+.pose-tools-panel > .pose-result {
   min-width: 0;
   min-height: auto;
   padding: 0;
@@ -216,12 +211,6 @@
   border-radius: 0;
   background: transparent;
   overflow: visible;
-}
-
-.pose-tools-panel > .depth-refinement-panel {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid #e5e7eb;
 }
 
 .instances-panel {
@@ -313,36 +302,37 @@
   color: #b91c1c;
 }
 
-.depth-refinement-heading,
-.depth-refinement-actions {
+.pose-actions {
   display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.depth-refinement-heading {
-  margin-bottom: 10px;
-}
-
-.depth-refinement-heading h3 {
-  margin-bottom: 0;
-}
-
-.depth-refinement-heading .image-info {
-  margin-left: 0;
-}
-
-.depth-refinement-actions {
   flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 10px;
 }
 
-.depth-refinement-values {
+.pose-help {
+  margin: 8px 0 12px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pose-error-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.pose-error-summary > div {
+  min-width: 0;
+}
+
+.pose-metric-values {
   display: grid;
   gap: 6px;
 }
 
-.depth-refinement-values p {
+.pose-metric-values p {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -350,11 +340,11 @@
   font-size: 12px;
 }
 
-.depth-refinement-values span {
+.pose-metric-values span {
   color: #6b7280;
 }
 
-.depth-refinement-values strong {
+.pose-metric-values strong {
   text-align: right;
 }
 
@@ -366,9 +356,62 @@
 
 .pose-values {
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) minmax(150px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 
   gap: 12px;
+}
+
+.pose-values fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+
+.pose-values legend {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 26px;
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pose-values select {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 2px 4px;
+  font: inherit;
+}
+
+.pose-coordinate-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.pose-coordinate {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.pose-coordinate input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.pose-matrix summary {
+  margin-top: 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .pose-result pre {
@@ -380,14 +423,6 @@
   background: #f3f4f6;
 
   font-family: monospace;
-}
-
-.reprojection-summary {
-  margin-top: 12px;
-}
-
-.reprojection-summary p + p {
-  margin-top: 4px;
 }
 
 .empty-result {
