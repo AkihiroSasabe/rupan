@@ -755,54 +755,56 @@ function CadViewer({
                   ({cadBounds.size.x.toFixed(4)}, {cadBounds.size.y.toFixed(4)},{" "}
                   {cadBounds.size.z.toFixed(4)})
                 </span>
-                {point && (
-                  <>
-                    <span>selected:</span>
-                    <span className="cad-selected-point">
-                      (
-                      {(["x", "y", "z"] as const).map((axis, index) => (
-                        <span key={axis}>
-                          {index > 0 && ", "}
-                          <input
-                            className="viewer-coordinate-input"
-                            type="number"
-                            step="0.1"
-                            aria-label={`Selected point ${axis.toUpperCase()}`}
-                            value={pointInputValues[axis]}
-                            onFocus={() => {
-                              activePointInputAxisRef.current = axis;
-                            }}
-                            onChange={(event) =>
-                              handlePointInputChange(axis, event.target.value)
-                            }
-                            onBlur={() => finishPointInput(axis)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
-                                event.currentTarget.blur();
-                              }
-                            }}
-                          />
-                        </span>
-                      ))}
-                      )
-                    </span>
-                  </>
-                )}
               </div>
             )}
           </div>
-          <label className="projection-control viewer-header-side-control">
-            Projection
-            <select
-              value={projectionType}
-              onChange={(event) =>
-                setProjectionType(event.target.value as ProjectionType)
-              }
-            >
-              <option value="orthographic">Orthographic</option>
-              <option value="perspective">Perspective</option>
-            </select>
-          </label>
+          <div className="cad-side-controls">
+            <label className="projection-control">
+              Projection
+              <select
+                value={projectionType}
+                onChange={(event) =>
+                  setProjectionType(event.target.value as ProjectionType)
+                }
+              >
+                <option value="orthographic">Orthographic</option>
+                <option value="perspective">Perspective</option>
+              </select>
+            </label>
+            {point && (
+              <div className="image-point-info cad-selected-control">
+                <span>selected:</span>
+                <span className="cad-selected-point">
+                  (
+                  {(["x", "y", "z"] as const).map((axis, index) => (
+                    <span key={axis}>
+                      {index > 0 && ", "}
+                      <input
+                        className="viewer-coordinate-input"
+                        type="number"
+                        step="0.1"
+                        aria-label={`Selected point ${axis.toUpperCase()}`}
+                        value={pointInputValues[axis]}
+                        onFocus={() => {
+                          activePointInputAxisRef.current = axis;
+                        }}
+                        onChange={(event) =>
+                          handlePointInputChange(axis, event.target.value)
+                        }
+                        onBlur={() => finishPointInput(axis)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.currentTarget.blur();
+                          }
+                        }}
+                      />
+                    </span>
+                  ))}
+                  )
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

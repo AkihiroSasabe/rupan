@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Correspondence, Point2 } from "./types";
 
 type CorrespondenceListProps = {
+  actions: ReactNode;
   correspondences: Correspondence[];
   perPointErrors: number[] | null;
   onRemove: (id: number) => void;
@@ -69,6 +70,7 @@ function createCorrespondenceFromDraft(
 }
 
 function CorrespondenceList({
+  actions,
   correspondences,
   perPointErrors,
   onRemove,
@@ -120,6 +122,7 @@ function CorrespondenceList({
   return (
     <section className="correspondence-list">
       <h3>2D-3D Correspondences</h3>
+      <div className="correspondence-controls">{actions}</div>
 
       {correspondences.length === 0 ? (
         <p className="empty-result">No correspondences yet.</p>

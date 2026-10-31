@@ -792,30 +792,32 @@ function AnnotationPage() {
 
       <div className="annotation-toolbar">
         <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
-        <div className="correspondence-controls">
-          <button
-            onClick={addCorrespondence}
-            disabled={!activeInstance || !imagePoint || !objectPoint}
-          >
-            Add Correspondence
-          </button>
-          <button
-            onClick={handleSolvePnp}
-            disabled={
-              !camera ||
-              !activeInstance ||
-              activeInstance.correspondences.length < 4 ||
-              activeInstance.isSolving
-            }
-          >
-            {activeInstance?.isSolving ? "Solving..." : "Solve PnP"}
-          </button>
-        </div>
       </div>
 
       <div className="annotation-results">
         <CorrespondenceList
           key={activeInstanceId ?? "no-active-instance"}
+          actions={
+            <>
+              <button
+                onClick={addCorrespondence}
+                disabled={!activeInstance || !imagePoint || !objectPoint}
+              >
+                Add Correspondence
+              </button>
+              <button
+                onClick={handleSolvePnp}
+                disabled={
+                  !camera ||
+                  !activeInstance ||
+                  activeInstance.correspondences.length < 4 ||
+                  activeInstance.isSolving
+                }
+              >
+                {activeInstance?.isSolving ? "Solving..." : "Solve PnP"}
+              </button>
+            </>
+          }
           correspondences={activeInstance?.correspondences ?? []}
           perPointErrors={reprojectionError?.perPointPx ?? null}
           onRemove={removeCorrespondence}

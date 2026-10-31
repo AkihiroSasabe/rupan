@@ -919,7 +919,7 @@ function PointCloudViewer({
               />
             </label>
           </div>
-          <label className="projection-control viewer-header-side-control">
+          <label className="projection-control">
             Projection
             <select
               value={projectionType}

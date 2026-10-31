@@ -106,8 +106,10 @@
   flex: 0 0 auto;
 
   display: flex;
+  flex-wrap: wrap;
 
   gap: 8px;
+  margin-bottom: 10px;
 }
 
 .annotation-results {
@@ -623,13 +625,6 @@
   white-space: nowrap;
 }
 
-.viewer-header-side-control {
-  display: grid;
-  justify-items: start;
-
-  gap: 2px;
-}
-
 .depth-scale-input {
   width: 58px;
 }
@@ -842,6 +837,20 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 
 .cad-bounds > :nth-child(odd) {
   text-align: right;
+}
+
+.cad-side-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cad-selected-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 0;
 }
 
 .cad-selected-point,
