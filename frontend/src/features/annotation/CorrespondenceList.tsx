@@ -144,7 +144,7 @@ function CorrespondenceList({
 
                 return (
                   <tr key={correspondence.id}>
-                    <th scope="row">{index + 1}</th>
+                    <th scope="row">{index}</th>
                     <td>
                       {isEditing && draft ? (
                         <>
@@ -152,7 +152,7 @@ function CorrespondenceList({
                             className="coordinate-input"
                             type="number"
                             step="1"
-                            aria-label={`Correspondence ${index + 1} image x`}
+                            aria-label={`Correspondence ${index} image x`}
                             value={draft.imageX}
                             onChange={(event) =>
                               updateDraft(
@@ -166,7 +166,7 @@ function CorrespondenceList({
                             className="coordinate-input"
                             type="number"
                             step="1"
-                            aria-label={`Correspondence ${index + 1} image y`}
+                            aria-label={`Correspondence ${index} image y`}
                             value={draft.imageY}
                             onChange={(event) =>
                               updateDraft(
@@ -191,7 +191,7 @@ function CorrespondenceList({
                             className="coordinate-input"
                             type="number"
                             step="0.1"
-                            aria-label={`Correspondence ${index + 1} object x`}
+                            aria-label={`Correspondence ${index} object x`}
                             value={draft.objectX}
                             onChange={(event) =>
                               updateDraft(
@@ -205,7 +205,7 @@ function CorrespondenceList({
                             className="coordinate-input"
                             type="number"
                             step="0.1"
-                            aria-label={`Correspondence ${index + 1} object y`}
+                            aria-label={`Correspondence ${index} object y`}
                             value={draft.objectY}
                             onChange={(event) =>
                               updateDraft(
@@ -219,7 +219,7 @@ function CorrespondenceList({
                             className="coordinate-input"
                             type="number"
                             step="0.1"
-                            aria-label={`Correspondence ${index + 1} object z`}
+                            aria-label={`Correspondence ${index} object z`}
                             value={draft.objectZ}
                             onChange={(event) =>
                               updateDraft(

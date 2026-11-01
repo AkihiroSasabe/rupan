@@ -381,7 +381,7 @@ function ImageViewer({
                         top: `${(p.y / imageInfo.height) * 100}%`,
                       }}
                     >
-                      {index + 1}
+                      {index}
                     </div>
                   );
                 })}

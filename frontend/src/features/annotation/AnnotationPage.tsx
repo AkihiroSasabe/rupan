@@ -107,13 +107,13 @@ function instanceStatus(instance: AnnotationInstance): string {
 
 function AnnotationPage() {
   const nextInstanceIdRef = useRef(2);
-  const nextInstanceNumberRef = useRef(2);
+  const nextInstanceNumberRef = useRef(1);
   const uploadedCadUrlsRef = useRef(new Set<string>());
   const pnpRunIdsRef = useRef(new Map<string, number>());
   const depthRunIdsRef = useRef(new Map<string, number>());
 
   const [instances, setInstances] = useState<AnnotationInstance[]>(() => [
-    createAnnotationInstance("instance-1", 1),
+    createAnnotationInstance("instance-1", 0),
   ]);
   const instancesRef = useRef(instances);
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(
@@ -695,11 +695,11 @@ function AnnotationPage() {
     const id = `instance-${nextInstanceIdRef.current++}`;
     const instance = createAnnotationInstance(
       id,
-      1,
+      0,
       source?.cadModelUrl,
       source?.cadFileName,
     );
-    nextInstanceNumberRef.current = 2;
+    nextInstanceNumberRef.current = 1;
     setInstances([instance]);
     previousActiveInstanceIdRef.current = id;
     setActiveInstanceId(id);

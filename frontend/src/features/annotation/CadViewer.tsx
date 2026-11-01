@@ -718,7 +718,7 @@ function CadViewer({
       // 番号label
       const labelElement = document.createElement("div");
       labelElement.className = "cad-point-label";
-      labelElement.textContent = String(index + 1);
+      labelElement.textContent = String(index);
       const label = new CSS2DObject(labelElement);
       marker.add(label);
       group.add(marker);
