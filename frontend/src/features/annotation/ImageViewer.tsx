@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, MouseEvent } from "react";
+import type { ChangeEvent, MouseEvent, PointerEvent } from "react";
 import CadOverlay from "./CadOverlay";
 import ViewerFileHeader from "./ViewerFileHeader";
+import {
+  displayToImage,
+  fitImageRegion,
+  imageRegionFromDrag,
+  imageToDisplay,
+  isInsideImage,
+} from "./imageViewport";
+import type { ImageRegion } from "./imageViewport";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
 // useEffect: 外部リソースの後始末などを、状態変化に合わせて実行する仕組み
 // ChangeEvent: TypeScript 用の「ファイル入力欄の値が変わったイベント」という型情報
@@ -73,7 +81,166 @@ function ImageViewer({
     useState<ImagePointInputValues>(() => pointToInputValues(point));
   const activePointInputAxisRef = useRef<keyof Point2 | null>(null);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
+  const imageContainerRef = useRef<HTMLDivElement | null>(null);
+  const [zoomRegion, setZoomRegion] = useState<ImageRegion | null>(null);
+  const [isSelectingRegion, setIsSelectingRegion] = useState(false);
+  const [selectionRegion, setSelectionRegion] = useState<ImageRegion | null>(
+    null,
+  );
+  const regionDragRef = useRef<{
+    pointerId: number;
+    start: Point2;
+  } | null>(null);
+  const suppressPointClickRef = useRef(false);
+  const editingId = editingCorrespondence?.id ?? null;
+  const [editingViewOverride, setEditingViewOverride] = useState<{
+    editingId: number;
+    region: ImageRegion | null;
+  } | null>(null);
   const hasVisiblePose = poseInstances.length > 0;
+
+  // 編集中の表示だけを一時的に切り替え、編集が終わったら元の表示範囲へ戻す。
+  const activeRegion =
+    editingImageOrigin && imageInfo && editingId !== null
+      ? editingViewOverride?.editingId === editingId
+        ? editingViewOverride.region
+        : {
+            x: editingImageOrigin.x - imageInfo.width / 16,
+            y: editingImageOrigin.y - imageInfo.height / 16,
+            width: imageInfo.width / 8,
+            height: imageInfo.height / 8,
+          }
+      : zoomRegion;
+  const imageTransform =
+    imageInfo &&
+    imageDisplaySize &&
+    imageDisplaySize.width > 0 &&
+    imageDisplaySize.height > 0
+      ? fitImageRegion(
+          imageDisplaySize,
+          activeRegion ?? { x: 0, y: 0, ...imageInfo },
+        )
+      : null;
+  const stageZoom =
+    imageTransform && imageInfo && imageDisplaySize
+      ? imageTransform.scale / (imageDisplaySize.width / imageInfo.width)
+      : 1;
+  const selectionPosition =
+    selectionRegion && imageTransform
+      ? imageToDisplay(selectionRegion, imageTransform)
+      : null;
+
+  function cancelRegionSelection() {
+    regionDragRef.current = null;
+    setSelectionRegion(null);
+    setIsSelectingRegion(false);
+  }
+
+  useEffect(() => {
+    setEditingViewOverride(null);
+    cancelRegionSelection();
+  }, [editingId]);
+
+  useEffect(() => {
+    if (!isSelectingRegion) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelRegionSelection();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSelectingRegion]);
+
+  function changeView(region: ImageRegion | null) {
+    if (editingImageOrigin && editingId !== null) {
+      setEditingViewOverride({ editingId, region });
+    } else {
+      setZoomRegion(region);
+    }
+  }
+
+  function handleZoomButton() {
+    if (isSelectingRegion) {
+      cancelRegionSelection();
+    } else if (activeRegion) {
+      changeView(null);
+    } else {
+      setIsSelectingRegion(true);
+    }
+  }
+
+  function pointerToImage(
+    event: { clientX: number; clientY: number },
+    clamp = false,
+  ) {
+    const container = imageContainerRef.current;
+    if (!container || !imageTransform) return null;
+    const rect = container.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    return displayToImage(
+      {
+        x: clamp ? Math.max(0, Math.min(rect.width, x)) : x,
+        y: clamp ? Math.max(0, Math.min(rect.height, y)) : y,
+      },
+      imageTransform,
+    );
+  }
+
+  function handleRegionPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressPointClickRef.current = isSelectingRegion;
+    if (!isSelectingRegion || !imageInfo) return;
+    const start = pointerToImage(event);
+    if (!start || !isInsideImage(start, imageInfo)) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    regionDragRef.current = { pointerId: event.pointerId, start };
+    setSelectionRegion({ ...start, width: 0, height: 0 });
+  }
+
+  function handleRegionPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const drag = regionDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !imageInfo) return;
+    const end = pointerToImage(event, true);
+    if (end)
+      setSelectionRegion(imageRegionFromDrag(drag.start, end, imageInfo));
+  }
+
+  function handleRegionPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const drag = regionDragRef.current;
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId ||
+      !imageInfo ||
+      !imageTransform
+    )
+      return;
+    const end = pointerToImage(event, true);
+    regionDragRef.current = null;
+    setSelectionRegion(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (!end) return;
+    const region = imageRegionFromDrag(drag.start, end, imageInfo);
+    // クリックやごく短いドラッグによる、意図しない過大な拡大を防ぐ。
+    if (
+      region.width * imageTransform.scale < 6 ||
+      region.height * imageTransform.scale < 6
+    )
+      return;
+    changeView(region);
+    setIsSelectingRegion(false);
+  }
+
+  function handleRegionPointerCancel(event: PointerEvent<HTMLDivElement>) {
+    if (regionDragRef.current?.pointerId !== event.pointerId) return;
+    regionDragRef.current = null;
+    setSelectionRegion(null);
+  }
 
   useEffect(() => {
     const nextValues = pointToInputValues(point);
@@ -162,29 +329,24 @@ function ImageViewer({
     setFileName(file.name);
     setImageInfo(null);
     setImageDisplaySize(null);
+    setZoomRegion(null);
+    setEditingViewOverride(null);
+    cancelRegionSelection();
 
     onImageChange();
   }
 
-  function handleImageClick(event: MouseEvent<HTMLImageElement>) {
-    if (!isPointSelectionEnabled) {
+  function handleImageClick(event: MouseEvent<HTMLDivElement>) {
+    // 範囲選択を終えた直後に発生するクリックを、対応点の指定に使わない。
+    if (isSelectingRegion || suppressPointClickRef.current) {
+      suppressPointClickRef.current = false;
       return;
     }
-    const image = event.currentTarget;
-
-    // ブラウザ上で実際に表示されている画像の位置とサイズを取得
-    const rect = image.getBoundingClientRect();
-
-    const displayX = event.clientX - rect.left;
-    const displayY = event.clientY - rect.top;
-    const scaleX = image.naturalWidth / rect.width;
-    const scaleY = image.naturalHeight / rect.height;
-
-    // オリジナル画像の画像座標系 (原点左上) に変換
-    const x = displayX * scaleX;
-    const y = displayY * scaleY;
-
-    onPointChange({ x, y });
+    if (!isPointSelectionEnabled || !imageInfo || event.button !== 0) return;
+    const selectedPoint = pointerToImage(event);
+    if (selectedPoint && isInsideImage(selectedPoint, imageInfo)) {
+      onPointChange(selectedPoint);
+    }
   }
 
   // 作成した一時 URL の後始末
@@ -218,6 +380,26 @@ function ImageViewer({
             {imageInfo && (
               <span className="image-info">
                 width: {imageInfo.width}, height: {imageInfo.height}
+              </span>
+            )}
+            {imageInfo && (
+              <button
+                type="button"
+                className="image-zoom-button"
+                disabled={!imageTransform}
+                aria-pressed={isSelectingRegion}
+                onClick={handleZoomButton}
+              >
+                {isSelectingRegion
+                  ? "Cancel zoom"
+                  : activeRegion
+                    ? "Fit image"
+                    : "Zoom to region"}
+              </button>
+            )}
+            {isSelectingRegion && (
+              <span className="image-zoom-hint" role="status">
+                Drag to select a region. Press Esc to cancel.
               </span>
             )}
             {point && (
@@ -287,14 +469,23 @@ function ImageViewer({
 
       <div className="viewer-content">
         {imageUrl ? (
-          <div className="image-container">
+          <div
+            ref={imageContainerRef}
+            className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}`}
+            onPointerDown={handleRegionPointerDown}
+            onPointerMove={handleRegionPointerMove}
+            onPointerUp={handleRegionPointerUp}
+            onPointerCancel={handleRegionPointerCancel}
+            onLostPointerCapture={handleRegionPointerCancel}
+            onClick={handleImageClick}
+          >
             <div
               ref={imageStageRef}
               className="image-stage"
               style={
-                editingImageOrigin && imageInfo
+                imageTransform
                   ? {
-                      transform: `translate(calc(50% - ${(editingImageOrigin.x / imageInfo.width) * 800}%), calc(50% - ${(editingImageOrigin.y / imageInfo.height) * 800}%)) scale(8)`,
+                      transform: `translate(${imageTransform.offsetX}px, ${imageTransform.offsetY}px) scale(${stageZoom})`,
                       transformOrigin: "0 0",
                     }
                   : undefined
@@ -306,7 +497,7 @@ function ImageViewer({
                 }`}
                 src={imageUrl}
                 alt={fileName ?? "Selected image"}
-                onClick={handleImageClick}
+                draggable={false}
                 onLoad={(event) => {
                   const image = event.currentTarget;
 
@@ -338,14 +529,6 @@ function ImageViewer({
                     editingCorrespondence?.id === correspondence.id;
                   if (isEditing && editingCorrespondence) {
                     const p = editingCorrespondence.imagePoint;
-                    const horizontalLineWidth =
-                      imageDisplaySize && imageInfo
-                        ? (imageDisplaySize.height / imageInfo.height) * 8
-                        : 1;
-                    const verticalLineWidth =
-                      imageDisplaySize && imageInfo
-                        ? (imageDisplaySize.width / imageInfo.width) * 8
-                        : 1;
 
                     return (
                       <div
@@ -356,14 +539,14 @@ function ImageViewer({
                           className="image-editing-horizontal-line"
                           style={{
                             top: `${(p.y / imageInfo.height) * 100}%`,
-                            height: `${horizontalLineWidth}px`,
+                            height: `${1 / stageZoom}px`,
                           }}
                         />
                         <div
                           className="image-editing-vertical-line"
                           style={{
                             left: `${(p.x / imageInfo.width) * 100}%`,
-                            width: `${verticalLineWidth}px`,
+                            width: `${1 / stageZoom}px`,
                           }}
                         />
                       </div>
@@ -379,6 +562,7 @@ function ImageViewer({
                       style={{
                         left: `${(p.x / imageInfo.width) * 100}%`,
                         top: `${(p.y / imageInfo.height) * 100}%`,
+                        transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
                       }}
                     >
                       {index}
@@ -392,10 +576,23 @@ function ImageViewer({
                   style={{
                     left: `${(point.x / imageInfo.width) * 100}%`,
                     top: `${(point.y / imageInfo.height) * 100}%`,
+                    transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
                   }}
                 ></div>
               )}
             </div>
+            {selectionRegion && selectionPosition && imageTransform && (
+              <div
+                className="image-zoom-selection"
+                aria-hidden="true"
+                style={{
+                  left: selectionPosition.x,
+                  top: selectionPosition.y,
+                  width: selectionRegion.width * imageTransform.scale,
+                  height: selectionRegion.height * imageTransform.scale,
+                }}
+              />
+            )}
           </div>
         ) : (
           <p>No image selected</p>

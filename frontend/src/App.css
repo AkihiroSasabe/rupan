@@ -789,6 +789,52 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   overflow: hidden;
 }
 
+.image-zoom-button {
+  padding: 4px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: #f9fafb;
+  color: #374151;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.image-zoom-button:hover {
+  background: #f3f4f6;
+}
+
+.image-zoom-button[aria-pressed="true"] {
+  border-color: #2563eb;
+  background: #dbeafe;
+}
+
+.image-zoom-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.image-zoom-hint {
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.image-container.is-selecting-region,
+.image-container.is-selecting-region img {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.image-zoom-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #60a5fa;
+  background: rgb(59 130 246 / 18%);
+  pointer-events: none;
+  z-index: 5;
+}
+
 .image-stage {
   position: relative;
 
@@ -1039,11 +1085,8 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   top: 0;
   left: 0;
 
-  width: 800%;
-  height: 800%;
-
-  transform: scale(0.125);
-  transform-origin: 0 0;
+  width: 100%;
+  height: 100%;
 
   pointer-events: none;
   z-index: 3;
