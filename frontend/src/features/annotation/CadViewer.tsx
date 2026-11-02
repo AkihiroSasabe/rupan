@@ -17,7 +17,8 @@ import {
   CSS2DRenderer,
 } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 
-import type { Correspondence, Point3 } from "./types";
+import type { CadPointOption, LinkedCorrespondence, Point3 } from "./types";
+import { cadViewerMarkers } from "./cadMarkers";
 import {
   NavigationCube,
   type ArcballControlsWithTarget,
@@ -36,12 +37,15 @@ import ViewerFileHeader from "./ViewerFileHeader";
 // React コンポーネントに親から渡す「入力値・設定」のこと
 type CadViewerProps = {
   point: Point3 | null;
-  correspondences: Correspondence[];
-  editingCorrespondence: Correspondence | null;
+  isPointReadOnly: boolean;
+  cadPoints: CadPointOption[];
+  correspondences: LinkedCorrespondence[];
+  editingCorrespondence: LinkedCorrespondence | null;
   cadModelUrl: string;
   cadFileName: string;
   isPointSelectionEnabled: boolean;
   onPointChange: (point: Point3) => void;
+  onCadPointSelect: (id: string) => void;
   onCadChange: (file: File) => void;
 };
 
@@ -63,12 +67,15 @@ function pointToInputValues(point: Point3 | null): PointInputValues {
 
 function CadViewer({
   point,
+  isPointReadOnly,
+  cadPoints,
   correspondences,
   editingCorrespondence,
   cadModelUrl,
   cadFileName,
   isPointSelectionEnabled,
   onPointChange,
+  onCadPointSelect,
   onCadChange,
 }: CadViewerProps) {
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
@@ -93,6 +100,8 @@ function CadViewer({
     useState<ProjectionType>("orthographic");
   const isPointSelectionEnabledRef = useRef(isPointSelectionEnabled);
   isPointSelectionEnabledRef.current = isPointSelectionEnabled;
+  const onCadPointSelectRef = useRef(onCadPointSelect);
+  onCadPointSelectRef.current = onCadPointSelect;
 
   // markerの大きさ調整用
   const modelSizeRef = useRef<number>(1);
@@ -277,6 +286,7 @@ function CadViewer({
     // GLB Load
     // GLTFLoader は .gltf / .glb 形式を読むためのローダー
     const loader = new GLTFLoader();
+    let isDisposed = false;
 
     // GLB を非同期に読む
     // load() は直ちにモデルを返さない。
@@ -296,6 +306,7 @@ function CadViewer({
       // gltf に読み込んだ結果が入る。
       // 「GLBのロードが完了したら、この関数を呼べ」という意味
       (gltf) => {
+        if (isDisposed) return;
         // GLB内のモデル群・メッシュ・変換情報を含むルートノード
         const model = gltf.scene;
 
@@ -417,6 +428,18 @@ function CadViewer({
       }
       raycaster.setFromCamera(pointer, renderCamera);
 
+      // ラベルの外側に見える黄色い球の表面からも、共有点を選択できるようにする。
+      const sharedPointHit = raycaster
+        .intersectObject(markerGroup, true)
+        .find(
+          (intersection) =>
+            typeof intersection.object.userData.cadPointId === "string",
+        );
+      if (sharedPointHit) {
+        onCadPointSelectRef.current(sharedPointHit.object.userData.cadPointId);
+        return;
+      }
+
       const intersections = raycaster.intersectObject(
         model,
         true, // 第2引数の true は、model 配下の子オブジェクトも再帰的に調べる指定。
@@ -508,6 +531,7 @@ function CadViewer({
     // または依存配列の onPointChange が変わってeffectを作り直す直前に呼ばれる。
     // つまり後始末約束の処理をここに書く。
     return () => {
+      isDisposed = true;
       // 描画ループを停止
       // 停止しないと、画面を離れても描画が続く。
       cancelAnimationFrame(animationFrameId);
@@ -534,6 +558,9 @@ function CadViewer({
             child.material.dispose();
           }
         }
+      });
+      markerGroup.traverse((object) => {
+        if (object instanceof CSS2DObject) object.element.remove();
       });
       markerGroup.clear();
       renderer.dispose();
@@ -625,7 +652,7 @@ function CadViewer({
     const worldPoint = model.localToWorld(localPoint.clone());
     marker.position.copy(worldPoint);
     marker.visible = true;
-  }, [point]);
+  }, [point, cadBounds]);
 
   /* 3つ目のuseEffect()。
    * correspondences[]と、登録済みmarker群(青色marker・番号ラベル)の同期。
@@ -662,68 +689,94 @@ function CadViewer({
     });
     group.clear();
 
-    // Correspondenceからmarkerを再生成
-    correspondences.forEach((correspondence, index) => {
-      const isEditing = editingCorrespondence?.id === correspondence.id;
-      const point =
-        isEditing && editingCorrespondence
-          ? editingCorrespondence.objectPoint
-          : correspondence.objectPoint;
+    // 対応点は青色、選択中のインスタンスで未使用の共有点は黄色で描画する。
+    cadViewerMarkers(cadPoints, correspondences, editingCorrespondence).forEach(
+      (descriptor) => {
+        const point = descriptor.objectPoint;
 
-      // 保存されているPoint3は object-local座標なので、表示時にworld座標へ戻す。
-      const localPoint = new THREE.Vector3(point.x, point.y, point.z);
-      const worldPoint = model.localToWorld(localPoint.clone());
+        // 保存されているPoint3は object-local座標なので、表示時にworld座標へ戻す。
+        const localPoint = new THREE.Vector3(point.x, point.y, point.z);
+        const worldPoint = model.localToWorld(localPoint.clone());
 
-      if (isEditing) {
-        // 編集中の点は番号付きの球ではなく、3本の直交線で中心位置を示す。
-        const halfLength = modelSizeRef.current * 0.05;
-        const axisEndpoints = [
-          [
-            new THREE.Vector3(-halfLength, 0, 0),
-            new THREE.Vector3(halfLength, 0, 0),
-          ],
-          [
-            new THREE.Vector3(0, -halfLength, 0),
-            new THREE.Vector3(0, halfLength, 0),
-          ],
-          [
-            new THREE.Vector3(0, 0, -halfLength),
-            new THREE.Vector3(0, 0, halfLength),
-          ],
-        ];
+        if (descriptor.kind === "editing") {
+          // 編集中の点は番号付きの球ではなく、3本の直交線で中心位置を示す。
+          const halfLength = modelSizeRef.current * 0.05;
+          const axisEndpoints = [
+            [
+              new THREE.Vector3(-halfLength, 0, 0),
+              new THREE.Vector3(halfLength, 0, 0),
+            ],
+            [
+              new THREE.Vector3(0, -halfLength, 0),
+              new THREE.Vector3(0, halfLength, 0),
+            ],
+            [
+              new THREE.Vector3(0, 0, -halfLength),
+              new THREE.Vector3(0, 0, halfLength),
+            ],
+          ];
 
-        axisEndpoints.forEach(([start, end]) => {
-          const geometry = new THREE.BufferGeometry().setFromPoints([
-            start,
-            end,
-          ]);
-          const material = new THREE.LineBasicMaterial({ color: 0xf59e0b });
-          const marker = new THREE.Line(geometry, material);
-          marker.position.copy(worldPoint);
-          group.add(marker);
+          axisEndpoints.forEach(([start, end]) => {
+            const geometry = new THREE.BufferGeometry().setFromPoints([
+              start,
+              end,
+            ]);
+            const material = new THREE.LineBasicMaterial({ color: 0xf59e0b });
+            const marker = new THREE.Line(geometry, material);
+            marker.position.copy(worldPoint);
+            group.add(marker);
+          });
+          return;
+        }
+
+        const geometry = new THREE.SphereGeometry(
+          modelSizeRef.current * 0.015,
+          16,
+          16,
+        );
+        const isShared = descriptor.kind === "shared";
+        const material = new THREE.MeshBasicMaterial({
+          color: isShared ? 0xfacc15 : 0x2563eb,
         });
-        return;
-      }
+        const marker = new THREE.Mesh(geometry, material);
+        if (isShared) marker.userData.cadPointId = descriptor.cadPointId;
 
-      const geometry = new THREE.SphereGeometry(
-        modelSizeRef.current * 0.015, // radius — Sphere radius. Expects a Float. Default 1
-        16, // widthSegments — Number of horizontal segments. Minimum value is 3, and the Expects a Integer. Default 32
-        16, // heightSegments — Number of vertical segments. Minimum value is 2, and the Expects a Integer. Default 16
-      );
-      const material = new THREE.MeshBasicMaterial({ color: 0x2563eb });
-      const marker = new THREE.Mesh(geometry, material);
+        marker.position.copy(worldPoint);
 
-      marker.position.copy(worldPoint);
-
-      // 番号label
-      const labelElement = document.createElement("div");
-      labelElement.className = "cad-point-label";
-      labelElement.textContent = String(index);
-      const label = new CSS2DObject(labelElement);
-      marker.add(label);
-      group.add(marker);
-    });
-  }, [correspondences, editingCorrespondence]);
+        // 黄色い丸はボタンにし、一覧と同じ共有点を直接選べるようにする。
+        const labelElement = document.createElement(
+          isShared ? "button" : "div",
+        );
+        labelElement.className = isShared
+          ? "cad-point-label cad-shared-point-label"
+          : "cad-point-label";
+        labelElement.textContent = descriptor.label;
+        if (labelElement instanceof HTMLButtonElement) {
+          labelElement.type = "button";
+          labelElement.disabled = !isPointSelectionEnabled;
+          labelElement.setAttribute(
+            "aria-label",
+            `Select CAD point ${descriptor.label}`,
+          );
+          labelElement.addEventListener("click", (event) => {
+            event.stopPropagation();
+            if (isPointSelectionEnabledRef.current) {
+              onCadPointSelectRef.current(descriptor.cadPointId);
+            }
+          });
+        }
+        const label = new CSS2DObject(labelElement);
+        marker.add(label);
+        group.add(marker);
+      },
+    );
+  }, [
+    cadPoints,
+    correspondences,
+    editingCorrespondence,
+    cadBounds,
+    isPointSelectionEnabled,
+  ]);
 
   return (
     <section className="viewer-panel">
@@ -785,6 +838,7 @@ function CadViewer({
                         step="0.1"
                         aria-label={`Selected point ${axis.toUpperCase()}`}
                         value={pointInputValues[axis]}
+                        readOnly={isPointReadOnly}
                         onFocus={() => {
                           activePointInputAxisRef.current = axis;
                         }}

@@ -197,6 +197,48 @@
   margin: 2px;
 }
 
+.cad-point-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.cad-point-picker select {
+  max-width: 110px;
+  padding: 3px;
+}
+
+.cad-point-reference {
+  display: inline-block;
+  margin-right: 6px;
+  color: #854d0e;
+  font-weight: 700;
+}
+
+.shared-point-badge {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #fef3c7;
+  color: #854d0e;
+  cursor: help;
+  font-size: 10px;
+}
+
+.shared-point-tooltip {
+  position: fixed;
+  z-index: 20;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #1f2937;
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .pose-result {
   overflow: auto;
 }
@@ -934,6 +976,26 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   transform: translate(-50%, -50%);
 
   pointer-events: none;
+}
+
+.cad-shared-point-label {
+  box-sizing: content-box;
+  padding: 0;
+  background: #facc15;
+  color: #422006;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.cad-shared-point-label:hover,
+.cad-shared-point-label:focus-visible {
+  background: #fde047;
+  outline: 2px solid #facc15;
+  outline-offset: 2px;
+}
+
+.cad-shared-point-label:disabled {
+  cursor: default;
 }
 
 .app-footer {

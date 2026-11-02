@@ -15,6 +15,28 @@ export type Correspondence = {
   objectPoint: Point3;
 };
 
+// 対応点は共有CAD点のIDだけを保存し、3D座標を各インスタンスに複製しない。
+export type CorrespondenceReference = {
+  id: number;
+  imagePoint: Point2;
+  cadPointId: string;
+};
+
+export type LinkedCorrespondence = Correspondence & {
+  cadPointId: string;
+};
+
+export type CadPoint = {
+  id: string;
+  cadModelUrl: string;
+  objectPoint: Point3;
+};
+
+export type CadPointOption = CadPoint & {
+  label: string;
+  instanceCount: number;
+};
+
 export type CameraIntrinsics = {
   fx: number;
   fy: number;

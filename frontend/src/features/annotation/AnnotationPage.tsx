@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SetStateAction,
+} from "react";
 
 import ImageViewer from "./ImageViewer";
 import CadViewer from "./CadViewer";
@@ -22,13 +29,25 @@ import {
   createPoseHistory,
   redoPose,
   undoPose,
-  type PoseHistory,
 } from "./poseHistory";
 import { useDepthStatistics, type DepthSource } from "./useDepthStatistics";
+import {
+  addCorrespondenceToState,
+  cadPointsForModel,
+  correspondenceEditTargets,
+  createAnnotationInstance,
+  removeCorrespondenceFromState,
+  replaceInstances,
+  resolveCorrespondences,
+  updateCorrespondenceInState,
+  type AnnotationInstance,
+  type AnnotationState,
+  type CadPointSelection,
+} from "./annotationState";
 import type {
   Point2,
   Point3,
-  Correspondence,
+  LinkedCorrespondence,
   Camera,
   Pose,
   PoseDisplayInstance,
@@ -36,39 +55,6 @@ import type {
 
 const DEFAULT_CAD_MODEL_URL = "/models/sample.glb";
 const DEFAULT_CAD_FILE_NAME = "sample.glb";
-
-type AnnotationInstance = {
-  id: string;
-  number: number;
-  cadModelUrl: string;
-  cadFileName: string;
-  correspondences: Correspondence[];
-  poseHistory: PoseHistory;
-  depthRefinementError: string | null;
-  isDepthRefining: boolean;
-  pnpError: string | null;
-  isSolving: boolean;
-};
-
-function createAnnotationInstance(
-  id: string,
-  number: number,
-  cadModelUrl = DEFAULT_CAD_MODEL_URL,
-  cadFileName = DEFAULT_CAD_FILE_NAME,
-): AnnotationInstance {
-  return {
-    id,
-    number,
-    cadModelUrl,
-    cadFileName,
-    correspondences: [],
-    poseHistory: createPoseHistory(),
-    depthRefinementError: null,
-    isDepthRefining: false,
-    pnpError: null,
-    isSolving: false,
-  };
-}
 
 function displayedPoseOf(instance: AnnotationInstance | null): Pose | null {
   if (!instance) {
@@ -108,13 +94,28 @@ function instanceStatus(instance: AnnotationInstance): string {
 function AnnotationPage() {
   const nextInstanceIdRef = useRef(2);
   const nextInstanceNumberRef = useRef(1);
+  const nextCorrespondenceIdRef = useRef(1);
+  const nextCadPointIdRef = useRef(1);
   const uploadedCadUrlsRef = useRef(new Set<string>());
   const pnpRunIdsRef = useRef(new Map<string, number>());
   const depthRunIdsRef = useRef(new Map<string, number>());
 
-  const [instances, setInstances] = useState<AnnotationInstance[]>(() => [
-    createAnnotationInstance("instance-1", 0),
-  ]);
+  const [annotation, setAnnotation] = useState<AnnotationState>(() => ({
+    instances: [createAnnotationInstance("instance-1", 0)],
+    cadPoints: [],
+  }));
+  const { instances, cadPoints } = annotation;
+  const setInstances = useCallback(
+    (action: SetStateAction<AnnotationInstance[]>) => {
+      setAnnotation((current) =>
+        replaceInstances(
+          current,
+          typeof action === "function" ? action(current.instances) : action,
+        ),
+      );
+    },
+    [],
+  );
   const instancesRef = useRef(instances);
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(
     "instance-1",
@@ -125,8 +126,11 @@ function AnnotationPage() {
   // クリック途中の点はインスタンスをまたいで引き継がない。
   const [imagePoint, setImagePoint] = useState<Point2 | null>(null);
   const [objectPoint, setObjectPoint] = useState<Point3 | null>(null);
+  const [selectedCadPointId, setSelectedCadPointId] = useState<string | null>(
+    null,
+  );
   const [editingCorrespondence, setEditingCorrespondence] =
-    useState<Correspondence | null>(null);
+    useState<LinkedCorrespondence | null>(null);
   const [editingImageOrigin, setEditingImageOrigin] = useState<Point2 | null>(
     null,
   );
@@ -144,7 +148,30 @@ function AnnotationPage() {
     ) ??
     null;
   const displayedPose = displayedPoseOf(activeInstance);
-  const activeCorrespondences = activeInstance?.correspondences;
+  const activeCorrespondences = useMemo(
+    () => resolveCorrespondences(activeInstance, cadPoints),
+    [activeInstance, cadPoints],
+  );
+  const availableCadPoints = useMemo(
+    () =>
+      cadPointsForModel(
+        annotation,
+        cadViewerInstance?.cadModelUrl ?? DEFAULT_CAD_MODEL_URL,
+      ),
+    [annotation, cadViewerInstance?.cadModelUrl],
+  );
+  const selectableCadPoints = availableCadPoints.filter(
+    (point) =>
+      !activeInstance?.correspondences.some(
+        (item) => item.cadPointId === point.id,
+      ),
+  );
+  const selectedCadPoint = selectableCadPoints.find(
+    (point) => point.id === selectedCadPointId,
+  );
+  const selectedObjectPoint = selectedCadPointId
+    ? (selectedCadPoint?.objectPoint ?? null)
+    : objectPoint;
   const reprojectionError = useMemo(
     () =>
       displayedPose && camera && activeCorrespondences
@@ -174,7 +201,7 @@ function AnnotationPage() {
         ),
       );
     },
-    [],
+    [setInstances],
   );
 
   const nextPnpRunId = useCallback((id: string) => {
@@ -192,8 +219,19 @@ function AnnotationPage() {
   const clearTransientSelection = useCallback(() => {
     setImagePoint(null);
     setObjectPoint(null);
+    setSelectedCadPointId(null);
     setEditingCorrespondence(null);
     setEditingImageOrigin(null);
+  }, []);
+
+  const handleObjectPointChange = useCallback((point: Point3) => {
+    setSelectedCadPointId(null);
+    setObjectPoint(point);
+  }, []);
+
+  const selectCadPoint = useCallback((id: string | null) => {
+    setSelectedCadPointId(id);
+    setObjectPoint(null);
   }, []);
 
   const clearAllDepthRefinements = useCallback(() => {
@@ -206,7 +244,7 @@ function AnnotationPage() {
         isDepthRefining: false,
       })),
     );
-  }, [nextDepthRunId]);
+  }, [nextDepthRunId, setInstances]);
 
   const handleDepthSourceChange = useCallback(
     (depthImage: DepthImage | null, depthScaleMm: number) => {
@@ -266,24 +304,33 @@ function AnnotationPage() {
   }
 
   function addCorrespondence() {
-    if (!activeInstance || !imagePoint || !objectPoint) {
+    if (!activeInstance || !imagePoint || !selectedObjectPoint) {
       return;
     }
     const id = activeInstance.id;
-    const correspondence: Correspondence = {
-      id: Date.now(),
-      imagePoint,
-      objectPoint,
-    };
+    const selection: CadPointSelection = selectedCadPoint
+      ? { kind: "existing", id: selectedCadPoint.id }
+      : {
+          kind: "new",
+          id: `cad-point-${nextCadPointIdRef.current++}`,
+          objectPoint: selectedObjectPoint,
+        };
+    const correspondenceId = nextCorrespondenceIdRef.current++;
 
     nextPnpRunId(id);
     nextDepthRunId(id);
-    updateInstance(id, (instance) => ({
-      ...invalidatePoseResult(instance),
-      correspondences: [...instance.correspondences, correspondence],
-    }));
+    setAnnotation((current) =>
+      addCorrespondenceToState(
+        current,
+        id,
+        correspondenceId,
+        imagePoint,
+        selection,
+      ),
+    );
     setImagePoint(null);
     setObjectPoint(null);
+    setSelectedCadPointId(null);
   }
 
   function removeCorrespondence(id: number) {
@@ -292,33 +339,36 @@ function AnnotationPage() {
     }
     nextPnpRunId(activeInstance.id);
     nextDepthRunId(activeInstance.id);
-    updateInstance(activeInstance.id, (instance) => ({
-      ...invalidatePoseResult(instance),
-      correspondences: instance.correspondences.filter(
-        (correspondence) => correspondence.id !== id,
-      ),
-    }));
+    setAnnotation((current) =>
+      removeCorrespondenceFromState(current, activeInstance.id, id),
+    );
+    if (editingCorrespondence?.id === id) {
+      setEditingCorrespondence(null);
+      setEditingImageOrigin(null);
+    }
   }
 
   function updateCorrespondence(
     id: number,
-    updatedCorrespondence: Correspondence,
+    updatedCorrespondence: LinkedCorrespondence,
   ) {
     if (!activeInstance) {
       return;
     }
-    nextPnpRunId(activeInstance.id);
-    nextDepthRunId(activeInstance.id);
-    updateInstance(activeInstance.id, (instance) => ({
-      ...invalidatePoseResult(instance),
-      correspondences: instance.correspondences.map((correspondence) =>
-        correspondence.id === id ? updatedCorrespondence : correspondence,
-      ),
-    }));
+    const updated = { ...updatedCorrespondence, id };
+    correspondenceEditTargets(annotation, activeInstance.id, updated).forEach(
+      (instanceId) => {
+        nextPnpRunId(instanceId);
+        nextDepthRunId(instanceId);
+      },
+    );
+    setAnnotation((current) =>
+      updateCorrespondenceInState(current, activeInstance.id, updated),
+    );
   }
 
   function handleEditingChange(
-    correspondence: Correspondence | null,
+    correspondence: LinkedCorrespondence | null,
     imageOrigin: Point2 | null,
   ) {
     setEditingCorrespondence(correspondence);
@@ -331,7 +381,7 @@ function AnnotationPage() {
     }
 
     const instanceId = activeInstance.id;
-    const correspondences = activeInstance.correspondences;
+    const correspondences = activeCorrespondences;
     const runId = nextPnpRunId(instanceId);
     nextDepthRunId(instanceId);
     updateInstance(instanceId, (instance) => ({
@@ -757,7 +807,7 @@ function AnnotationPage() {
       <div className="workspace">
         <ImageViewer
           point={imagePoint}
-          correspondences={activeInstance?.correspondences ?? []}
+          correspondences={activeCorrespondences}
           editingCorrespondence={editingCorrespondence}
           editingImageOrigin={editingImageOrigin}
           camera={camera}
@@ -769,13 +819,16 @@ function AnnotationPage() {
         />
 
         <CadViewer
-          point={objectPoint}
-          correspondences={activeInstance?.correspondences ?? []}
+          point={selectedObjectPoint}
+          isPointReadOnly={Boolean(selectedCadPoint)}
+          cadPoints={availableCadPoints}
+          correspondences={activeCorrespondences}
           editingCorrespondence={editingCorrespondence}
           cadModelUrl={cadViewerInstance?.cadModelUrl ?? DEFAULT_CAD_MODEL_URL}
           cadFileName={cadViewerInstance?.cadFileName ?? DEFAULT_CAD_FILE_NAME}
           isPointSelectionEnabled={Boolean(activeInstance)}
-          onPointChange={setObjectPoint}
+          onPointChange={handleObjectPointChange}
+          onCadPointSelect={selectCadPoint}
           onCadChange={handleCadChange}
         />
 
@@ -799,9 +852,31 @@ function AnnotationPage() {
           key={activeInstanceId ?? "no-active-instance"}
           actions={
             <>
+              <label className="cad-point-picker">
+                CAD point
+                <select
+                  aria-label="CAD point"
+                  value={selectedCadPoint?.id ?? "new"}
+                  disabled={!activeInstance}
+                  onChange={(event) =>
+                    selectCadPoint(
+                      event.target.value === "new" ? null : event.target.value,
+                    )
+                  }
+                >
+                  <option value="new">New point</option>
+                  {selectableCadPoints.map((point) => (
+                    <option key={point.id} value={point.id}>
+                      {point.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
                 onClick={addCorrespondence}
-                disabled={!activeInstance || !imagePoint || !objectPoint}
+                disabled={
+                  !activeInstance || !imagePoint || !selectedObjectPoint
+                }
               >
                 Add Correspondence
               </button>
@@ -818,7 +893,8 @@ function AnnotationPage() {
               </button>
             </>
           }
-          correspondences={activeInstance?.correspondences ?? []}
+          correspondences={activeCorrespondences}
+          cadPoints={availableCadPoints}
           perPointErrors={reprojectionError?.perPointPx ?? null}
           onRemove={removeCorrespondence}
           onUpdate={updateCorrespondence}

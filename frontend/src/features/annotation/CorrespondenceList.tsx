@@ -1,14 +1,16 @@
-import { useState, type ReactNode } from "react";
-import type { Correspondence, Point2 } from "./types";
+import { useId, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { CadPointOption, LinkedCorrespondence, Point2 } from "./types";
 
 type CorrespondenceListProps = {
   actions: ReactNode;
-  correspondences: Correspondence[];
+  correspondences: LinkedCorrespondence[];
+  cadPoints: CadPointOption[];
   perPointErrors: number[] | null;
   onRemove: (id: number) => void;
-  onUpdate: (id: number, correspondence: Correspondence) => void;
+  onUpdate: (id: number, correspondence: LinkedCorrespondence) => void;
   onEditingChange: (
-    correspondence: Correspondence | null,
+    correspondence: LinkedCorrespondence | null,
     imageOrigin: Point2 | null,
   ) => void;
 };
@@ -22,7 +24,7 @@ type CoordinateDraft = {
 };
 
 function createCoordinateDraft(
-  correspondence: Correspondence,
+  correspondence: LinkedCorrespondence,
 ): CoordinateDraft {
   return {
     imageX: String(correspondence.imagePoint.x),
@@ -43,9 +45,9 @@ function toFiniteNumber(value: string): number | null {
 }
 
 function createCorrespondenceFromDraft(
-  correspondence: Correspondence,
+  correspondence: LinkedCorrespondence,
   draft: CoordinateDraft,
-): Correspondence | null {
+): LinkedCorrespondence | null {
   const imageX = toFiniteNumber(draft.imageX);
   const imageY = toFiniteNumber(draft.imageY);
   const objectX = toFiniteNumber(draft.objectX);
@@ -69,9 +71,53 @@ function createCorrespondenceFromDraft(
   };
 }
 
+function SharedPointBadge({ label }: { label: string }) {
+  const tooltipId = useId();
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  function showTooltip(element: HTMLElement) {
+    const rect = element.getBoundingClientRect();
+    setPosition({
+      top: Math.max(8, rect.top - 36),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 300)),
+    });
+  }
+  return (
+    <span
+      className="shared-point-badge"
+      tabIndex={0}
+      aria-describedby={position ? tooltipId : undefined}
+      onMouseEnter={(event) => showTooltip(event.currentTarget)}
+      onMouseLeave={() => setPosition(null)}
+      onFocus={(event) => showTooltip(event.currentTarget)}
+      onBlur={() => setPosition(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setPosition(null);
+      }}
+    >
+      Shared
+      {position &&
+        createPortal(
+          <span
+            id={tooltipId}
+            role="tooltip"
+            className="shared-point-tooltip"
+            style={position}
+          >
+            Editing {label} updates all linked instances.
+          </span>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
 function CorrespondenceList({
   actions,
   correspondences,
+  cadPoints,
   perPointErrors,
   onRemove,
   onUpdate,
@@ -81,7 +127,7 @@ function CorrespondenceList({
   const [draft, setDraft] = useState<CoordinateDraft | null>(null);
 
   function updateDraft(
-    correspondence: Correspondence,
+    correspondence: LinkedCorrespondence,
     field: keyof CoordinateDraft,
     value: string,
   ) {
@@ -97,7 +143,7 @@ function CorrespondenceList({
     );
   }
 
-  function saveCorrespondence(correspondence: Correspondence) {
+  function saveCorrespondence(correspondence: LinkedCorrespondence) {
     if (!draft) {
       return;
     }
@@ -141,6 +187,9 @@ function CorrespondenceList({
             <tbody>
               {correspondences.map((correspondence, index) => {
                 const isEditing = editingId === correspondence.id;
+                const cadPoint = cadPoints.find(
+                  (point) => point.id === correspondence.cadPointId,
+                );
 
                 return (
                   <tr key={correspondence.id}>
@@ -185,6 +234,12 @@ function CorrespondenceList({
                       )}
                     </td>
                     <td>
+                      <span className="cad-point-reference">
+                        {cadPoint?.label}
+                      </span>
+                      {isEditing && cadPoint && cadPoint.instanceCount > 1 && (
+                        <SharedPointBadge label={cadPoint.label} />
+                      )}
                       {isEditing && draft ? (
                         <>
                           <input
