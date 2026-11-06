@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
 import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -23,6 +22,7 @@ import {
   ScreenSpacePoseGizmo,
 } from "./ScreenSpacePoseGizmo";
 import ViewerFileHeader from "./ViewerFileHeader";
+import type { ImageFileSource } from "./imageCollection";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
@@ -35,6 +35,11 @@ type PointCloudViewerProps = {
     depthScaleMm: number,
   ) => void;
   onPoseChange: (pose: Pose) => void;
+  depthFile: ImageFileSource;
+  depthScaleMm: number;
+  imageSize: { width: number; height: number } | null;
+  onDepthScaleChange: (scale: number) => void;
+  onOpen: () => void;
 };
 
 type PointCloudGeometry = {
@@ -59,9 +64,6 @@ const CAMERA_COORDINATE_FACE_LABELS = [
   "−Z",
   "+Z",
 ] as const;
-
-const DEFAULT_DEPTH_URL = "/bop/itodd/val/000001/depth_png_0p1mm/000350.png";
-const DEFAULT_DEPTH_FILE_NAME = "000350.png";
 
 function createPointCloudGeometry(
   depthImage: DepthImage,
@@ -247,6 +249,11 @@ function PointCloudViewer({
   showAllPoses,
   onDepthSourceChange,
   onPoseChange,
+  depthFile,
+  depthScaleMm,
+  imageSize,
+  onDepthScaleChange,
+  onOpen,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -266,9 +273,26 @@ function PointCloudViewer({
   const poseRef = useRef(pose);
   const onPoseChangeRef = useRef(onPoseChange);
   const hasCenteredCadRef = useRef(false);
-  const [depthImage, setDepthImage] = useState<DepthImage | null>(null);
-  const [depthFileName, setDepthFileName] = useState(DEFAULT_DEPTH_FILE_NAME);
-  const [depthScaleMm, setDepthScaleMm] = useState(0.1);
+  const [loadedDepth, setLoadedDepth] = useState<{
+    source: ImageFileSource;
+    image: DepthImage;
+  } | null>(null);
+  // ファイル切り替えと同時に旧深度を無効にし、新しいカメラとの混用を防ぐ。
+  const depthImage =
+    loadedDepth?.source === depthFile ? loadedDepth.image : null;
+  const sizeError =
+    depthImage &&
+    imageSize &&
+    (depthImage.width !== imageSize.width ||
+      depthImage.height !== imageSize.height)
+      ? "The RGB and depth image sizes do not match."
+      : depthImage &&
+          camera &&
+          (depthImage.width !== camera.imageSize.width ||
+            depthImage.height !== camera.imageSize.height)
+        ? "The camera and depth image sizes do not match."
+        : null;
+  const usableDepth = imageSize && !sizeError ? depthImage : null;
   const [stride, setStride] = useState(3);
   const [pointSize, setPointSize] = useState(2);
   const pointSizeRef = useRef(pointSize);
@@ -298,44 +322,51 @@ function PointCloudViewer({
 
   // 深度補正でも同じ画像とmm/valueを使えるように、親へ現在値を共有する。
   useEffect(() => {
-    onDepthSourceChange(depthImage, depthScaleMm);
-  }, [depthImage, depthScaleMm, onDepthSourceChange]);
+    onDepthSourceChange(usableDepth, depthScaleMm);
+  }, [usableDepth, depthScaleMm, onDepthSourceChange]);
 
   useEffect(() => {
     let isActive = true;
+    const controller = new AbortController();
+    setLoadedDepth(null);
+    setIsLoading(true);
+    setErrorMessage(null);
 
-    async function loadDefaultDepth() {
+    async function loadDepth() {
       try {
-        const response = await fetch(DEFAULT_DEPTH_URL);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+        let buffer: ArrayBuffer;
+        if (depthFile.file) {
+          buffer = await depthFile.file.arrayBuffer();
+        } else {
+          const response = await fetch(depthFile.url, {
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          buffer = await response.arrayBuffer();
         }
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        const loadedDepthImage = decodeDepthPng(bytes);
-
-        if (!isActive) {
-          return;
-        }
-        setDepthImage(loadedDepthImage);
-        setErrorMessage(null);
+        // 読み込み中に別の画像へ移動した場合は展開も行わない。
+        if (!isActive) return;
+        const image = decodeDepthPng(new Uint8Array(buffer));
+        setLoadedDepth({ source: depthFile, image });
       } catch (error) {
-        console.error("Failed to load default depth PNG:", error);
         if (isActive) {
-          setDepthImage(null);
-          setErrorMessage("Failed to load the default depth PNG.");
+          setErrorMessage(
+            error instanceof Error
+              ? `Failed to load depth PNG: ${error.message}`
+              : "Failed to load depth PNG.",
+          );
         }
       } finally {
-        if (isActive) {
-          setIsLoading(false);
-        }
+        if (isActive) setIsLoading(false);
       }
     }
 
-    void loadDefaultDepth();
+    void loadDepth();
     return () => {
       isActive = false;
+      controller.abort();
     };
-  }, []);
+  }, [depthFile]);
 
   // Scene、Camera、ArcballControlsは一度だけ作る。
   // 点群の見た目を更新しても、ユーザーが動かした視点を維持するため。
@@ -507,13 +538,14 @@ function PointCloudViewer({
     removePointCloud(scene, pointCloudRef.current);
     pointCloudRef.current = null;
 
-    if (!depthImage || !camera) {
+    if (!usableDepth || !camera) {
+      fittedDepthImageRef.current = null;
       setPointCount(0);
       return;
     }
 
     const pointCloud = createPointCloudGeometry(
-      depthImage,
+      usableDepth,
       camera,
       depthScaleMm,
       stride,
@@ -532,7 +564,7 @@ function PointCloudViewer({
     setPointCount(pointCloud.pointCount);
 
     // 初回と別の深度ファイルを選択したときだけ、点群全体が収まる視点にする。
-    if (fittedDepthImageRef.current !== depthImage) {
+    if (fittedDepthImageRef.current !== usableDepth) {
       const box = pointCloud.geometry.boundingBox;
       if (box) {
         const center = box.getCenter(new THREE.Vector3());
@@ -559,10 +591,10 @@ function PointCloudViewer({
         // 自動配置後のカメラ状態とトラックボール半径を操作系へ反映する。
         controls.setCamera(renderCamera);
         controls.setGizmosVisible(false);
-        fittedDepthImageRef.current = depthImage;
+        fittedDepthImageRef.current = usableDepth;
       }
     }
-  }, [camera, depthImage, depthScaleMm, stride]);
+  }, [camera, usableDepth, depthScaleMm, stride]);
 
   // 点の見かけの大きさだけを更新する。Geometryと視点は維持する。
   useEffect(() => {
@@ -812,50 +844,26 @@ function PointCloudViewer({
     syncControlsTargetToCad(poseRoot, localCenter, controls);
   }, [pose]);
 
-  async function handleDepthFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const loadedDepthImage = decodeDepthPng(bytes);
-      setDepthImage(loadedDepthImage);
-      setDepthFileName(file.name);
-      setErrorMessage(null);
-    } catch (error) {
-      console.error("Failed to load depth PNG:", error);
-      setErrorMessage(
-        error instanceof Error
-          ? `Failed to load depth PNG: ${error.message}`
-          : "Failed to load depth PNG.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
   const statusMessage = isLoading
     ? "Loading depth PNG…"
     : (errorMessage ??
+      sizeError ??
       (!camera
         ? "Loading camera intrinsics…"
         : !depthImage
           ? "Select a depth PNG."
-          : null));
+          : !imageSize
+            ? "Waiting for the RGB image."
+            : null));
 
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
         <ViewerFileHeader
           title="Point Cloud"
-          fileName={depthFileName}
-          accept="image/png,.png"
-          openLabel="Open point cloud source"
-          onFileChange={handleDepthFileChange}
+          fileName={depthFile.name}
+          openLabel="Open images and depth maps"
+          onOpen={onOpen}
         />
 
         <div className="viewer-details-layout">
@@ -913,7 +921,7 @@ function PointCloudViewer({
                 onChange={(event) => {
                   const nextValue = Number(event.target.value);
                   if (Number.isFinite(nextValue) && nextValue > 0) {
-                    setDepthScaleMm(nextValue);
+                    onDepthScaleChange(nextValue);
                   }
                 }}
               />

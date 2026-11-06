@@ -8,6 +8,16 @@ import {
 } from "react";
 
 import ImageViewer from "./ImageViewer";
+import ImageImportDialog from "./ImageImportDialog";
+import {
+  compareFilenames,
+  createImageEditor,
+  pairImageFiles,
+  pauseImageEditor,
+  SAMPLE_IMAGE_PAIR,
+  type ImagePair,
+  type ImageEditorState,
+} from "./imageCollection";
 import CadViewer from "./CadViewer";
 import PointCloudViewer from "./PointCloudViewer";
 import CorrespondenceList from "./CorrespondenceList";
@@ -92,6 +102,19 @@ function instanceStatus(instance: AnnotationInstance): string {
 }
 
 function AnnotationPage() {
+  const [images, setImages] = useState<ImagePair[]>([SAMPLE_IMAGE_PAIR]);
+  const [activeImageId, setActiveImageId] = useState(SAMPLE_IMAGE_PAIR.id);
+  const activeImageIdRef = useRef(activeImageId);
+  activeImageIdRef.current = activeImageId;
+  const activeImage = images.find((image) => image.id === activeImageId)!;
+  const savedEditorsRef = useRef(new Map<string, ImageEditorState>());
+  const nextImageIdRef = useRef(1);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [depthScaleMm, setDepthScaleMm] = useState(0.1);
+  const [imageSize, setImageSize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const nextInstanceIdRef = useRef(2);
   const nextInstanceNumberRef = useRef(1);
   const nextCorrespondenceIdRef = useRef(1);
@@ -253,9 +276,8 @@ function AnnotationPage() {
           ? { image: depthImage, scaleMmPerValue: depthScaleMm }
           : null,
       );
-      clearAllDepthRefinements();
     },
-    [clearAllDepthRefinements],
+    [],
   );
 
   useEffect(() => {
@@ -279,7 +301,20 @@ function AnnotationPage() {
         }
         const loadedCamera = cameraFromJson(await response.json());
         if (isEffectActive) {
-          setCamera(loadedCamera);
+          // 初期カメラの読み込み中に画像を切り替えても、切り替え先を上書きしない。
+          if (activeImageIdRef.current === SAMPLE_IMAGE_PAIR.id) {
+            setCamera((current) => current ?? loadedCamera);
+          } else {
+            const sampleEditor = savedEditorsRef.current.get(
+              SAMPLE_IMAGE_PAIR.id,
+            );
+            if (sampleEditor && !sampleEditor.camera) {
+              savedEditorsRef.current.set(SAMPLE_IMAGE_PAIR.id, {
+                ...sampleEditor,
+                camera: loadedCamera,
+              });
+            }
+          }
         }
       } catch (error) {
         console.error("Failed to load initial camera calibration:", error);
@@ -545,7 +580,8 @@ function AnnotationPage() {
         (target.closest("input, textarea, select") || target.isContentEditable)
       )
         return;
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (isImportOpen || !(event.ctrlKey || event.metaKey) || event.altKey)
+        return;
       const key = event.key.toLowerCase();
       const undo = key === "z" && !event.shiftKey;
       const redo = (key === "z" && event.shiftKey) || key === "y";
@@ -563,7 +599,7 @@ function AnnotationPage() {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [activeInstance, navigatePoseHistory]);
+  }, [activeInstance, navigatePoseHistory, isImportOpen]);
 
   async function handleDepthRefinement() {
     if (!camera || !activeInstance || !displayedPose || !depthSource) {
@@ -611,6 +647,7 @@ function AnnotationPage() {
         currentDepthSource.image.width,
         currentDepthSource.image.height,
       );
+      if (depthRunIdsRef.current.get(instanceId) !== runId) return;
       const initialCadDepth = renderSession.render(initialPose);
       const initialStatistics = analyzeDepthResiduals(
         initialCadDepth,
@@ -730,31 +767,77 @@ function AnnotationPage() {
     }
   }
 
-  function handleImageChange() {
-    // CADは作業効率のため引き継ぎ、画像に属する対応点と姿勢はすべて初期化する。
-    const source =
-      activeInstance ??
-      instances.find(
-        (instance) => instance.id === previousActiveInstanceIdRef.current,
-      ) ??
-      instances[0];
+  function selectImage(id: string) {
+    if (id === activeImageId || !images.some((image) => image.id === id))
+      return;
+    const target = savedEditorsRef.current.get(id);
+    if (!target) return;
+
+    // 切り替え前の計算を無効化し、画像に属する作業状態だけを退避する。
     instancesRef.current.forEach((instance) => {
       nextPnpRunId(instance.id);
       nextDepthRunId(instance.id);
     });
-    const id = `instance-${nextInstanceIdRef.current++}`;
-    const instance = createAnnotationInstance(
-      id,
-      0,
-      source?.cadModelUrl,
-      source?.cadFileName,
+    savedEditorsRef.current.set(
+      activeImageId,
+      pauseImageEditor({
+        annotation,
+        camera,
+        depthScaleMm,
+        activeInstanceId,
+        previousActiveInstanceId: previousActiveInstanceIdRef.current,
+        showAllPoses,
+        nextInstanceNumber: nextInstanceNumberRef.current,
+      }),
     );
-    nextInstanceNumberRef.current = 1;
-    setInstances([instance]);
-    previousActiveInstanceIdRef.current = id;
-    setActiveInstanceId(id);
-    setShowAllPoses(false);
+    savedEditorsRef.current.delete(id);
+    activeImageIdRef.current = id;
+    setActiveImageId(id);
+    setAnnotation(target.annotation);
+    setCamera(target.camera);
+    setDepthScaleMm(target.depthScaleMm);
+    setActiveInstanceId(target.activeInstanceId);
+    previousActiveInstanceIdRef.current = target.previousActiveInstanceId;
+    nextInstanceNumberRef.current = target.nextInstanceNumber;
+    setShowAllPoses(target.showAllPoses);
+    setDepthSource(null);
+    setImageSize(null);
     clearTransientSelection();
+  }
+
+  function addImages(rgb: File[], depth: File[]) {
+    const added = pairImageFiles(
+      rgb,
+      depth,
+      images,
+      () => `image-${nextImageIdRef.current++}`,
+    );
+    // 新しい画像には現在のカメラ、深度単位、CADを初期値として引き継ぐ。
+    for (const image of added) {
+      savedEditorsRef.current.set(
+        image.id,
+        createImageEditor(
+          `instance-${nextInstanceIdRef.current++}`,
+          camera,
+          depthScaleMm,
+          cadViewerInstance?.cadModelUrl,
+          cadViewerInstance?.cadFileName,
+        ),
+      );
+    }
+    setImages((current) =>
+      [...current, ...added].sort((a, b) =>
+        compareFilenames(a.rgb.name, b.rgb.name),
+      ),
+    );
+    setIsImportOpen(false);
+  }
+
+  function handleDepthScaleChange(scale: number) {
+    if (scale === depthScaleMm) return;
+    setDepthSource(null);
+    setDepthScaleMm(scale);
+    clearAllDepthRefinements();
   }
 
   function handleShowAllPosesChange(show: boolean) {
@@ -804,8 +887,21 @@ function AnnotationPage() {
 
   return (
     <main className="annotation-page">
+      {isImportOpen && (
+        <ImageImportDialog
+          images={images}
+          onAdd={addImages}
+          onClose={() => setIsImportOpen(false)}
+        />
+      )}
       <div className="workspace">
         <ImageViewer
+          key={activeImageId}
+          images={images}
+          activeImage={activeImage}
+          onSelectImage={selectImage}
+          onOpen={() => setIsImportOpen(true)}
+          onImageSizeChange={setImageSize}
           point={imagePoint}
           correspondences={activeCorrespondences}
           editingCorrespondence={editingCorrespondence}
@@ -815,7 +911,6 @@ function AnnotationPage() {
           showAllPoses={showAllPoses}
           isPointSelectionEnabled={Boolean(activeInstance)}
           onPointChange={setImagePoint}
-          onImageChange={handleImageChange}
         />
 
         <CadViewer
@@ -833,6 +928,11 @@ function AnnotationPage() {
         />
 
         <PointCloudViewer
+          depthFile={activeImage.depth}
+          depthScaleMm={depthScaleMm}
+          imageSize={imageSize}
+          onDepthScaleChange={handleDepthScaleChange}
+          onOpen={() => setIsImportOpen(true)}
           camera={camera}
           pose={displayedPose}
           cadModelUrl={cadViewerInstance?.cadModelUrl ?? DEFAULT_CAD_MODEL_URL}
@@ -844,7 +944,11 @@ function AnnotationPage() {
       </div>
 
       <div className="annotation-toolbar">
-        <CameraLoader camera={camera} onCameraChange={handleCameraChange} />
+        <CameraLoader
+          key={activeImageId}
+          camera={camera}
+          onCameraChange={handleCameraChange}
+        />
       </div>
 
       <div className="annotation-results">

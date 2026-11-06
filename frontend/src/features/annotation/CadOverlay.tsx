@@ -117,6 +117,8 @@ function CadOverlay({
       roots.forEach((root) => disposeObject(root));
       roots.clear();
       renderer.dispose();
+      // 画像を繰り返し切り替えても、ブラウザの描画コンテキストを使い切らない。
+      renderer.forceContextLoss();
       if (measuredContainer.contains(renderer.domElement)) {
         measuredContainer.removeChild(renderer.domElement);
       }

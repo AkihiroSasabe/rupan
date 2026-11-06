@@ -106,6 +106,7 @@ export async function createCadDepthRenderSession(
   const gl = renderer.getContext();
   if (!gl.getExtension("EXT_color_buffer_float")) {
     renderer.dispose();
+    renderer.forceContextLoss();
     throw new Error(
       "This browser does not support floating-point CAD depth rendering.",
     );
@@ -166,6 +167,7 @@ export async function createCadDepthRenderSession(
     depthMaterial.dispose();
     renderTarget.dispose();
     renderer.dispose();
+    renderer.forceContextLoss();
     throw error;
   }
 
@@ -240,6 +242,8 @@ export async function createCadDepthRenderSession(
     depthMaterial.dispose();
     renderTarget.dispose();
     renderer.dispose();
+    // 深度評価の対象画像が変わったら、GPUの描画コンテキストも解放する。
+    renderer.forceContextLoss();
   }
 
   return { render, dispose };

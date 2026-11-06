@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, MouseEvent, PointerEvent } from "react";
+import type { MouseEvent, PointerEvent } from "react";
 import CadOverlay from "./CadOverlay";
 import ViewerFileHeader from "./ViewerFileHeader";
+import type { ImagePair } from "./imageCollection";
 import {
   displayToImage,
   fitImageRegion,
@@ -50,7 +51,11 @@ type ImageViewerProps = {
   showAllPoses: boolean;
   isPointSelectionEnabled: boolean;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
-  onImageChange: () => void; // 新しい画像を選択したら、
+  images: ImagePair[];
+  activeImage: ImagePair;
+  onSelectImage: (id: string) => void;
+  onOpen: () => void;
+  onImageSizeChange: (size: ImageInfo | null) => void;
 };
 
 function ImageViewer({
@@ -63,12 +68,18 @@ function ImageViewer({
   showAllPoses,
   isPointSelectionEnabled,
   onPointChange,
-  onImageChange,
+  images,
+  activeImage,
+  onSelectImage,
+  onOpen,
+  onImageSizeChange,
 }: ImageViewerProps) {
   // imageUrl: ブラウザが画像を表示するための一時 URL
   // fileName: 選択したファイル名
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const fileName = activeImage.rgb.name;
+  const activeIndex = images.findIndex((image) => image.id === activeImage.id);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
   const [imageDisplaySize, setImageDisplaySize] = useState<DisplaySize | null>(
     null,
@@ -280,10 +291,14 @@ function ImageViewer({
   }
 
   useEffect(() => {
-    // 画面の初回表示時だけ、public 配下の既定画像を表示する。
-    setImageUrl("/bop/itodd/val/000001/gray_png/000350.png");
-    setFileName("000350.png");
-  }, []);
+    // 選択中の画像だけに一時URLを作り、切り替え時に解放する。
+    const source = activeImage.rgb;
+    const url = source.file ? URL.createObjectURL(source.file) : source.url;
+    setImageUrl(url);
+    return () => {
+      if (source.file) URL.revokeObjectURL(url);
+    };
+  }, [activeImage]);
 
   useEffect(() => {
     const imageStage = imageStageRef.current;
@@ -304,38 +319,6 @@ function ImageViewer({
     };
   }, [imageUrl]);
 
-  // ファイル選択欄でユーザーが画像を選んだときに呼ばれるコールバック
-  //     引数の event には「どの入力欄で、何が選ばれたか」が入る
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file =
-      event
-        .target // 変更された <input> 要素
-
-        .files // 選択ファイルのリスト
-      ?.[0];
-    // ?. は、optional chaining。files が存在しない場合に例外を出さず undefined にする
-    // 先頭の1ファイル
-
-    // ファイルが取得できなければ何もしない。キャンセル操作などへの防御。
-    if (!file) {
-      return;
-    }
-
-    // ローカルで選んだファイルに対して、ブラウザ内だけで有効な一時 URL を作る。
-    // 例えば "blob:http://localhost:5173/..." のような文字列 (Binary Large Object)
-    const url = URL.createObjectURL(file);
-
-    setImageUrl(url);
-    setFileName(file.name);
-    setImageInfo(null);
-    setImageDisplaySize(null);
-    setZoomRegion(null);
-    setEditingViewOverride(null);
-    cancelRegionSelection();
-
-    onImageChange();
-  }
-
   function handleImageClick(event: MouseEvent<HTMLDivElement>) {
     // 範囲選択を終えた直後に発生するクリックを、対応点の指定に使わない。
     if (isSelectingRegion || suppressPointClickRef.current) {
@@ -349,31 +332,53 @@ function ImageViewer({
     }
   }
 
-  // 作成した一時 URL の後始末
-  // imageUrl が URL-A から URL-B に切り替わるとき、URL-A を無効化する。新しい URL-B を削除するわけじゃない。
-  useEffect(
-    () => {
-      return () => {
-        if (imageUrl) {
-          // revoke: 〔～を〕無効にする、〔～を〕取り消す
-          URL.revokeObjectURL(imageUrl);
-        }
-      };
-    },
-    [imageUrl], // [imageUrl] は依存配列。imageUrl が変わったときだけ、この effect を更新する
-  );
-
   // 画面構造 (JSX) を返す。JSX は HTML によく似た記法。
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
         <ViewerFileHeader
-          title="Image"
-          fileName={fileName}
-          accept="image/*"
-          openLabel="Open image"
-          onFileChange={handleFileChange}
-        />
+          title="Image Viewer"
+          fileName={null}
+          openLabel="Open images"
+          onOpen={onOpen}
+        >
+          <div className="image-navigation">
+            <button
+              type="button"
+              aria-label="Previous image"
+              disabled={activeIndex <= 0}
+              onClick={() => onSelectImage(images[activeIndex - 1].id)}
+            >
+              ‹
+            </button>
+            <select
+              aria-label="Annotation image"
+              title={fileName}
+              value={activeImage.id}
+              onChange={(event) => onSelectImage(event.target.value)}
+            >
+              {images.map((image) => (
+                <option key={image.id} value={image.id}>
+                  {image.rgb.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label="Next image"
+              disabled={activeIndex >= images.length - 1}
+              onClick={() => onSelectImage(images[activeIndex + 1].id)}
+            >
+              ›
+            </button>
+            <span
+              className="image-navigation-count"
+              aria-label="Image position"
+            >
+              {activeIndex + 1}/{images.length}
+            </span>
+          </div>
+        </ViewerFileHeader>
 
         {(imageInfo || point || hasVisiblePose) && (
           <div className="viewer-details-row">
@@ -468,7 +473,9 @@ function ImageViewer({
       </div>
 
       <div className="viewer-content">
-        {imageUrl ? (
+        {imageError ? (
+          <p role="alert">{imageError}</p>
+        ) : imageUrl ? (
           <div
             ref={imageContainerRef}
             className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}`}
@@ -498,13 +505,20 @@ function ImageViewer({
                 src={imageUrl}
                 alt={fileName ?? "Selected image"}
                 draggable={false}
+                onError={() => {
+                  setImageInfo(null);
+                  onImageSizeChange(null);
+                  setImageError("Failed to load the selected RGB image.");
+                }}
                 onLoad={(event) => {
                   const image = event.currentTarget;
 
-                  setImageInfo({
+                  const size = {
                     width: image.naturalWidth,
                     height: image.naturalHeight,
-                  });
+                  };
+                  setImageInfo(size);
+                  onImageSizeChange(size);
                 }}
               />
 

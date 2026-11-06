@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useEffect, useRef, type ChangeEvent } from "react";
 import { cameraFromJson, type Camera } from "./types";
 
 type CameraLoaderProps = {
@@ -10,8 +10,19 @@ type IntrinsicKey = keyof Camera["intrinsics"];
 type DistortionKey = keyof Camera["distortion"];
 
 function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
+  const mountedRef = useRef(false);
+  const loadIdRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
+    event.target.value = "";
+    const loadId = ++loadIdRef.current;
     if (!file) {
       return;
     }
@@ -22,7 +33,9 @@ function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
       const data = JSON.parse(text);
       const loadedCamera = cameraFromJson(data);
 
-      onCameraChange(loadedCamera);
+      // 画像切り替え前や、古いファイル選択の結果を反映しない。
+      if (mountedRef.current && loadIdRef.current === loadId)
+        onCameraChange(loadedCamera);
     } catch (error) {
       console.error("Failed to load camera calibration:", error);
     }

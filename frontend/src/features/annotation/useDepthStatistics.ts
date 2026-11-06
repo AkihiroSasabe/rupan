@@ -33,6 +33,9 @@ export function useDepthStatistics(
   } | null>(null);
 
   useEffect(() => {
+    // 切り替え前の深度配列を結果stateからも解放する。
+    setLoaded(null);
+    setResult(null);
     if (!camera || !cadModelUrl || !source) return;
     let active = true;
     let session: CadDepthRenderSession | null = null;
