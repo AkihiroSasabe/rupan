@@ -52,7 +52,7 @@ type ImageViewerProps = {
   isPointSelectionEnabled: boolean;
   onPointChange: (point: Point2) => void; // Point2を1個渡すと何か処理してくれる関数
   images: ImagePair[];
-  activeImage: ImagePair;
+  activeImage: ImagePair | null;
   onSelectImage: (id: string) => void;
   onOpen: () => void;
   onImageSizeChange: (size: ImageInfo | null) => void;
@@ -77,8 +77,8 @@ function ImageViewer({
   // imageUrl: ブラウザが画像を表示するための一時 URL
   // fileName: 選択したファイル名
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const fileName = activeImage.rgb.name;
-  const activeIndex = images.findIndex((image) => image.id === activeImage.id);
+  const fileName = activeImage?.rgb.name ?? null;
+  const activeIndex = images.findIndex((image) => image.id === activeImage?.id);
   const [imageError, setImageError] = useState<string | null>(null);
   const [imageInfo, setImageInfo] = useState<ImageInfo | null>(null);
   const [imageDisplaySize, setImageDisplaySize] = useState<DisplaySize | null>(
@@ -292,6 +292,7 @@ function ImageViewer({
 
   useEffect(() => {
     // 選択中の画像だけに一時URLを作り、切り替え時に解放する。
+    if (!activeImage) return;
     const source = activeImage.rgb;
     const url = source.file ? URL.createObjectURL(source.file) : source.url;
     setImageUrl(url);
@@ -353,10 +354,12 @@ function ImageViewer({
             </button>
             <select
               aria-label="Annotation image"
-              title={fileName}
-              value={activeImage.id}
+              title={fileName ?? undefined}
+              value={activeImage?.id ?? ""}
+              disabled={!activeImage}
               onChange={(event) => onSelectImage(event.target.value)}
             >
+              {!activeImage && <option value="">No images</option>}
               {images.map((image) => (
                 <option key={image.id} value={image.id}>
                   {image.rgb.name}
@@ -366,7 +369,7 @@ function ImageViewer({
             <button
               type="button"
               aria-label="Next image"
-              disabled={activeIndex >= images.length - 1}
+              disabled={!activeImage || activeIndex >= images.length - 1}
               onClick={() => onSelectImage(images[activeIndex + 1].id)}
             >
               ›
@@ -609,7 +612,7 @@ function ImageViewer({
             )}
           </div>
         ) : (
-          <p>No image selected</p>
+          <p>No image selected. Use Open to add images.</p>
         )}
       </div>
     </section>

@@ -106,6 +106,32 @@ export function pairImageFiles(
   }));
 }
 
+export function updateImageCollection(
+  images: readonly ImagePair[],
+  activeId: string | null,
+  removedIds: readonly string[],
+  added: readonly ImagePair[],
+): { images: ImagePair[]; activeId: string | null } {
+  const removed = new Set(removedIds);
+  const remaining = images.filter((image) => !removed.has(image.id));
+  const activeIndex = images.findIndex((image) => image.id === activeId);
+  // 選択中のペアを消す場合は、元の一覧の次、前、新規追加の順で移動する。
+  const next =
+    remaining.find((image) => image.id === activeId) ??
+    images.slice(activeIndex + 1).find((image) => !removed.has(image.id)) ??
+    images
+      .slice(0, Math.max(0, activeIndex))
+      .reverse()
+      .find((image) => !removed.has(image.id)) ??
+    added[0];
+  return {
+    images: [...remaining, ...added].sort((a, b) =>
+      compareFilenames(a.rgb.name, b.rgb.name),
+    ),
+    activeId: next?.id ?? null,
+  };
+}
+
 export function createImageEditor(
   instanceId: string,
   camera: Camera | null,

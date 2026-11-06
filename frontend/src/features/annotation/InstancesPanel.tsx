@@ -13,6 +13,7 @@ type InstancesPanelProps = {
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  canAdd?: boolean;
 };
 
 function InstancesPanel({
@@ -22,12 +23,13 @@ function InstancesPanel({
   onSelect,
   onNew,
   onDelete,
+  canAdd = true,
 }: InstancesPanelProps) {
   return (
     <section className="instances-panel">
       <div className="instances-heading">
         <h3>Instances ({instances.length})</h3>
-        <button type="button" onClick={onNew}>
+        <button type="button" onClick={onNew} disabled={!canAdd}>
           New Instance
         </button>
       </div>
@@ -36,6 +38,7 @@ function InstancesPanel({
         <input
           type="checkbox"
           checked={showAllPoses}
+          disabled={!canAdd}
           onChange={(event) => onShowAllPosesChange(event.target.checked)}
         />
         Show all poses

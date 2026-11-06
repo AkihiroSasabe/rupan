@@ -4,12 +4,17 @@ import { cameraFromJson, type Camera } from "./types";
 type CameraLoaderProps = {
   camera: Camera | null;
   onCameraChange: (camera: Camera) => void;
+  disabled?: boolean;
 };
 
 type IntrinsicKey = keyof Camera["intrinsics"];
 type DistortionKey = keyof Camera["distortion"];
 
-function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
+function CameraLoader({
+  camera,
+  onCameraChange,
+  disabled = false,
+}: CameraLoaderProps) {
   const mountedRef = useRef(false);
   const loadIdRef = useRef(0);
   useEffect(() => {
@@ -90,12 +95,13 @@ function CameraLoader({ camera, onCameraChange }: CameraLoaderProps) {
     <div className="camera-loader">
       {/* <label> は、フォームの入力欄に説明や操作用の見出しを結び付ける要素。
       中に <input> を含めると、ラベル部分をクリックしたときにも入力欄が操作される */}
-      <label className="file-button">
+      <label className="file-button" aria-disabled={disabled}>
         Open Camera
         <input
           type="file"
           accept=".json,application/json"
           onChange={handleFileChange}
+          disabled={disabled}
         />
       </label>
 

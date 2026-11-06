@@ -35,7 +35,7 @@ type PointCloudViewerProps = {
     depthScaleMm: number,
   ) => void;
   onPoseChange: (pose: Pose) => void;
-  depthFile: ImageFileSource;
+  depthFile: ImageFileSource | null;
   depthScaleMm: number;
   imageSize: { width: number; height: number } | null;
   onDepthScaleChange: (scale: number) => void;
@@ -329,16 +329,18 @@ function PointCloudViewer({
     let isActive = true;
     const controller = new AbortController();
     setLoadedDepth(null);
-    setIsLoading(true);
+    setIsLoading(Boolean(depthFile));
     setErrorMessage(null);
+    if (!depthFile) return;
+    const source = depthFile;
 
     async function loadDepth() {
       try {
         let buffer: ArrayBuffer;
-        if (depthFile.file) {
-          buffer = await depthFile.file.arrayBuffer();
+        if (source.file) {
+          buffer = await source.file.arrayBuffer();
         } else {
-          const response = await fetch(depthFile.url, {
+          const response = await fetch(source.url, {
             signal: controller.signal,
           });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -347,7 +349,7 @@ function PointCloudViewer({
         // 読み込み中に別の画像へ移動した場合は展開も行わない。
         if (!isActive) return;
         const image = decodeDepthPng(new Uint8Array(buffer));
-        setLoadedDepth({ source: depthFile, image });
+        setLoadedDepth({ source, image });
       } catch (error) {
         if (isActive) {
           setErrorMessage(
@@ -844,24 +846,26 @@ function PointCloudViewer({
     syncControlsTargetToCad(poseRoot, localCenter, controls);
   }, [pose]);
 
-  const statusMessage = isLoading
-    ? "Loading depth PNG…"
-    : (errorMessage ??
-      sizeError ??
-      (!camera
-        ? "Loading camera intrinsics…"
-        : !depthImage
-          ? "Select a depth PNG."
-          : !imageSize
-            ? "Waiting for the RGB image."
-            : null));
+  const statusMessage = !depthFile
+    ? "No image selected."
+    : isLoading
+      ? "Loading depth PNG…"
+      : (errorMessage ??
+        sizeError ??
+        (!camera
+          ? "Loading camera intrinsics…"
+          : !depthImage
+            ? "Select a depth PNG."
+            : !imageSize
+              ? "Waiting for the RGB image."
+              : null));
 
   return (
     <section className="viewer-panel">
       <div className="viewer-header">
         <ViewerFileHeader
           title="Point Cloud"
-          fileName={depthFile.name}
+          fileName={depthFile?.name ?? null}
           openLabel="Open images and depth maps"
           onOpen={onOpen}
         />
@@ -914,6 +918,7 @@ function PointCloudViewer({
               mm/value
               <input
                 className="depth-scale-input"
+                disabled={!depthFile}
                 type="number"
                 min="0.000001"
                 step="0.0001"

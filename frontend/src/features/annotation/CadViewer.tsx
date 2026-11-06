@@ -44,6 +44,7 @@ type CadViewerProps = {
   cadModelUrl: string;
   cadFileName: string;
   isPointSelectionEnabled: boolean;
+  isFileSelectionEnabled?: boolean;
   onPointChange: (point: Point3) => void;
   onCadPointSelect: (id: string) => void;
   onCadChange: (file: File) => void;
@@ -74,6 +75,7 @@ function CadViewer({
   cadModelUrl,
   cadFileName,
   isPointSelectionEnabled,
+  isFileSelectionEnabled = true,
   onPointChange,
   onCadPointSelect,
   onCadChange,
@@ -787,6 +789,7 @@ function CadViewer({
           accept=".glb,model/gltf-binary"
           openLabel="Open CAD model"
           onFileChange={handleFileChange}
+          disabled={!isFileSelectionEnabled}
         />
 
         <div className="viewer-details-layout">

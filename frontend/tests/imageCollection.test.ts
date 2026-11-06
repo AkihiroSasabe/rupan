@@ -7,6 +7,7 @@ import {
   imageImportError,
   pairImageFiles,
   pauseImageEditor,
+  updateImageCollection,
 } from "../src/features/annotation/imageCollection.ts";
 import { addCorrespondenceToState } from "../src/features/annotation/annotationState.ts";
 import {
@@ -64,6 +65,80 @@ test("追加ファイルの名前が前に入っても、既存ペアと識別�
   assert.equal(all[1], original);
   assert.equal(all[1].depth.name, "30_depth.png");
   assert.notEqual(all[0].id, original.id);
+});
+
+test("別画像の削除では選択画像と既存ペアの対応を維持する", () => {
+  const images = pairImageFiles(
+    [file("1.png"), file("2.png"), file("3.png")],
+    [file("a.png"), file("b.png"), file("c.png")],
+    [],
+    createId,
+  );
+  const result = updateImageCollection(
+    images,
+    images[1].id,
+    [images[0].id],
+    [],
+  );
+  assert.equal(result.activeId, images[1].id);
+  assert.deepEqual(result.images, [images[1], images[2]]);
+  assert.equal(result.images[0], images[1]);
+  assert.equal(result.images[0].depth.file, images[1].depth.file);
+  assert.equal(images.length, 3);
+});
+
+test("選択中のペアを消したら残る次の画像、次がなければ前の画像へ移動する", () => {
+  const images = pairImageFiles(
+    [file("1.png"), file("2.png"), file("3.png"), file("4.png")],
+    [file("a.png"), file("b.png"), file("c.png"), file("d.png")],
+    [],
+    createId,
+  );
+  assert.equal(
+    updateImageCollection(
+      images,
+      images[1].id,
+      [images[1].id, images[2].id],
+      [],
+    ).activeId,
+    images[3].id,
+  );
+  assert.equal(
+    updateImageCollection(
+      images,
+      images[3].id,
+      [images[2].id, images[3].id],
+      [],
+    ).activeId,
+    images[1].id,
+  );
+});
+
+test("全削除後は空になり、同時追加や空一覧からの再追加では新しい画像を選択する", () => {
+  const original = pairImageFiles(
+    [file("old.png")],
+    [file("old_depth.png")],
+    [],
+    createId,
+  );
+  const added = pairImageFiles(
+    [file("new.png")],
+    [file("new_depth.png")],
+    [],
+    createId,
+  );
+  assert.deepEqual(
+    updateImageCollection(original, original[0].id, [original[0].id], []),
+    { images: [], activeId: null },
+  );
+  assert.deepEqual(
+    updateImageCollection(original, original[0].id, [original[0].id], added),
+    { images: added, activeId: added[0].id },
+  );
+  assert.deepEqual(updateImageCollection([], null, [], added), {
+    images: added,
+    activeId: added[0].id,
+  });
 });
 
 test("枚数不一致・同名候補・非対応形式では部分的にも追加しない", () => {

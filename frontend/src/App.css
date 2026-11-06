@@ -692,6 +692,20 @@
   background: #f3f4f6;
 }
 
+.image-pair-actions {
+  width: 78px;
+}
+
+.image-pair-preview .image-pair-actions button {
+  padding: 3px 6px;
+}
+
+.image-pair-new {
+  margin-right: 6px;
+  color: #1d4ed8;
+  font-size: 11px;
+}
+
 .image-import-pagination,
 .image-import-actions {
   display: flex;
@@ -892,6 +906,11 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 
 .file-button:hover {
   background: #f3f4f6;
+}
+
+.file-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .file-button:has(input:focus-visible) {

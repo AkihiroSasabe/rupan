@@ -10,10 +10,10 @@ import {
 import ImageViewer from "./ImageViewer";
 import ImageImportDialog from "./ImageImportDialog";
 import {
-  compareFilenames,
   createImageEditor,
   pairImageFiles,
   pauseImageEditor,
+  updateImageCollection,
   SAMPLE_IMAGE_PAIR,
   type ImagePair,
   type ImageEditorState,
@@ -103,10 +103,13 @@ function instanceStatus(instance: AnnotationInstance): string {
 
 function AnnotationPage() {
   const [images, setImages] = useState<ImagePair[]>([SAMPLE_IMAGE_PAIR]);
-  const [activeImageId, setActiveImageId] = useState(SAMPLE_IMAGE_PAIR.id);
+  const [activeImageId, setActiveImageId] = useState<string | null>(
+    SAMPLE_IMAGE_PAIR.id,
+  );
   const activeImageIdRef = useRef(activeImageId);
   activeImageIdRef.current = activeImageId;
-  const activeImage = images.find((image) => image.id === activeImageId)!;
+  const activeImage =
+    images.find((image) => image.id === activeImageId) ?? null;
   const savedEditorsRef = useRef(new Map<string, ImageEditorState>());
   const nextImageIdRef = useRef(1);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -459,6 +462,7 @@ function AnnotationPage() {
   }
 
   function handleCameraChange(newCamera: Camera) {
+    if (!activeImageId) return;
     instancesRef.current.forEach((instance) => nextPnpRunId(instance.id));
     setInstances((current) =>
       current.map((instance) => ({ ...instance, isSolving: false })),
@@ -468,6 +472,7 @@ function AnnotationPage() {
   }
 
   function handleCadChange(file: File) {
+    if (!activeImageId) return;
     const nextCadModelUrl = URL.createObjectURL(file);
     uploadedCadUrlsRef.current.add(nextCadModelUrl);
     const targetInstance =
@@ -722,6 +727,7 @@ function AnnotationPage() {
   }
 
   function addInstance() {
+    if (!activeImageId) return;
     const source =
       activeInstance ??
       instances.find(
@@ -767,6 +773,26 @@ function AnnotationPage() {
     }
   }
 
+  function restoreImageEditor(
+    id: string | null,
+    editor: ImageEditorState | null,
+  ) {
+    if (id) savedEditorsRef.current.delete(id);
+    activeImageIdRef.current = id;
+    setActiveImageId(id);
+    setAnnotation(editor?.annotation ?? { instances: [], cadPoints: [] });
+    setCamera(editor?.camera ?? null);
+    setDepthScaleMm(editor?.depthScaleMm ?? 0.1);
+    setActiveInstanceId(editor?.activeInstanceId ?? null);
+    previousActiveInstanceIdRef.current =
+      editor?.previousActiveInstanceId ?? null;
+    nextInstanceNumberRef.current = editor?.nextInstanceNumber ?? 1;
+    setShowAllPoses(editor?.showAllPoses ?? false);
+    setDepthSource(null);
+    setImageSize(null);
+    clearTransientSelection();
+  }
+
   function selectImage(id: string) {
     if (id === activeImageId || !images.some((image) => image.id === id))
       return;
@@ -778,39 +804,40 @@ function AnnotationPage() {
       nextPnpRunId(instance.id);
       nextDepthRunId(instance.id);
     });
-    savedEditorsRef.current.set(
-      activeImageId,
-      pauseImageEditor({
-        annotation,
-        camera,
-        depthScaleMm,
-        activeInstanceId,
-        previousActiveInstanceId: previousActiveInstanceIdRef.current,
-        showAllPoses,
-        nextInstanceNumber: nextInstanceNumberRef.current,
-      }),
-    );
-    savedEditorsRef.current.delete(id);
-    activeImageIdRef.current = id;
-    setActiveImageId(id);
-    setAnnotation(target.annotation);
-    setCamera(target.camera);
-    setDepthScaleMm(target.depthScaleMm);
-    setActiveInstanceId(target.activeInstanceId);
-    previousActiveInstanceIdRef.current = target.previousActiveInstanceId;
-    nextInstanceNumberRef.current = target.nextInstanceNumber;
-    setShowAllPoses(target.showAllPoses);
-    setDepthSource(null);
-    setImageSize(null);
-    clearTransientSelection();
+    if (activeImageId) {
+      savedEditorsRef.current.set(
+        activeImageId,
+        pauseImageEditor({
+          annotation,
+          camera,
+          depthScaleMm,
+          activeInstanceId,
+          previousActiveInstanceId: previousActiveInstanceIdRef.current,
+          showAllPoses,
+          nextInstanceNumber: nextInstanceNumberRef.current,
+        }),
+      );
+    }
+    restoreImageEditor(id, target);
   }
 
-  function addImages(rgb: File[], depth: File[]) {
-    const added = pairImageFiles(
-      rgb,
-      depth,
+  function applyImageChanges(rgb: File[], depth: File[], removedIds: string[]) {
+    const removed = new Set(removedIds);
+    const retained = images.filter((image) => !removed.has(image.id));
+    const added =
+      rgb.length || depth.length
+        ? pairImageFiles(
+            rgb,
+            depth,
+            retained,
+            () => `image-${nextImageIdRef.current++}`,
+          )
+        : [];
+    const next = updateImageCollection(
       images,
-      () => `image-${nextImageIdRef.current++}`,
+      activeImageId,
+      removedIds,
+      added,
     );
     // 新しい画像には現在のカメラ、深度単位、CADを初期値として引き継ぐ。
     for (const image of added) {
@@ -825,11 +852,25 @@ function AnnotationPage() {
         ),
       );
     }
-    setImages((current) =>
-      [...current, ...added].sort((a, b) =>
-        compareFilenames(a.rgb.name, b.rgb.name),
-      ),
-    );
+    for (const id of removedIds) {
+      const deletedAnnotation =
+        id === activeImageId
+          ? annotation
+          : savedEditorsRef.current.get(id)?.annotation;
+      // 削除済み画像の計算結果を無効化し、退避した注釈の参照も解放する。
+      deletedAnnotation?.instances.forEach((instance) => {
+        pnpRunIdsRef.current.delete(instance.id);
+        depthRunIdsRef.current.delete(instance.id);
+      });
+      savedEditorsRef.current.delete(id);
+    }
+    if (next.activeId !== activeImageId) {
+      restoreImageEditor(
+        next.activeId,
+        next.activeId ? savedEditorsRef.current.get(next.activeId)! : null,
+      );
+    }
+    setImages(next.images);
     setIsImportOpen(false);
   }
 
@@ -890,13 +931,13 @@ function AnnotationPage() {
       {isImportOpen && (
         <ImageImportDialog
           images={images}
-          onAdd={addImages}
+          onApply={applyImageChanges}
           onClose={() => setIsImportOpen(false)}
         />
       )}
       <div className="workspace">
         <ImageViewer
-          key={activeImageId}
+          key={activeImageId ?? "no-image"}
           images={images}
           activeImage={activeImage}
           onSelectImage={selectImage}
@@ -914,6 +955,7 @@ function AnnotationPage() {
         />
 
         <CadViewer
+          isFileSelectionEnabled={Boolean(activeImage)}
           point={selectedObjectPoint}
           isPointReadOnly={Boolean(selectedCadPoint)}
           cadPoints={availableCadPoints}
@@ -928,7 +970,7 @@ function AnnotationPage() {
         />
 
         <PointCloudViewer
-          depthFile={activeImage.depth}
+          depthFile={activeImage?.depth ?? null}
           depthScaleMm={depthScaleMm}
           imageSize={imageSize}
           onDepthScaleChange={handleDepthScaleChange}
@@ -945,7 +987,8 @@ function AnnotationPage() {
 
       <div className="annotation-toolbar">
         <CameraLoader
-          key={activeImageId}
+          key={activeImageId ?? "no-image"}
+          disabled={!activeImage}
           camera={camera}
           onCameraChange={handleCameraChange}
         />
@@ -1045,6 +1088,7 @@ function AnnotationPage() {
         </section>
 
         <InstancesPanel
+          canAdd={Boolean(activeImage)}
           instances={instances.map((instance) => ({
             id: instance.id,
             number: instance.number,

@@ -7,29 +7,76 @@ import {
 
 type Props = {
   images: ImagePair[];
-  onAdd: (rgb: File[], depth: File[]) => void;
+  onApply: (rgb: File[], depth: File[], removedIds: string[]) => void;
   onClose: () => void;
+};
+
+type PairRow = {
+  key: string;
+  rgbName: string | undefined;
+  depthName: string | undefined;
+  existingId: string | null;
+  pendingIndex: number | null;
 };
 
 const PAGE_SIZE = 50;
 
-export default function ImageImportDialog({ images, onAdd, onClose }: Props) {
+export default function ImageImportDialog({ images, onApply, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [rgb, setRgb] = useState<File[]>([]);
   const [depth, setDepth] = useState<File[]>([]);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [page, setPage] = useState(0);
   const sortedRgb = useMemo(() => sortImageFiles(rgb), [rgb]);
   const sortedDepth = useMemo(() => sortImageFiles(depth), [depth]);
-  const error = imageImportError(rgb, depth, images);
+  const retainedImages = useMemo(() => {
+    const removed = new Set(removedIds);
+    return images.filter((image) => !removed.has(image.id));
+  }, [images, removedIds]);
   const hasSelection = rgb.length > 0 || depth.length > 0;
-  const total = Math.max(rgb.length, depth.length);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const error = hasSelection
+    ? imageImportError(rgb, depth, retainedImages)
+    : null;
+  const rows: PairRow[] = [
+    ...retainedImages.map((image) => ({
+      key: image.id,
+      rgbName: image.rgb.name,
+      depthName: image.depth.name,
+      existingId: image.id,
+      pendingIndex: null,
+    })),
+    ...Array.from(
+      { length: Math.max(rgb.length, depth.length) },
+      (_, index) => ({
+        key: `pending-${index}`,
+        rgbName: sortedRgb[index]?.name,
+        depthName: sortedDepth[index]?.name,
+        existingId: null,
+        pendingIndex: index,
+      }),
+    ),
+  ];
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
 
   useEffect(() => {
     const dialog = dialogRef.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
+
+  function deletePair(row: PairRow) {
+    if (row.existingId !== null) {
+      setRemovedIds((current) => [...current, row.existingId!]);
+    } else if (row.pendingIndex !== null) {
+      // 対応済みの両ファイルを一緒に外し、残るペアの対応を変えない。
+      const rgbFile = sortedRgb[row.pendingIndex];
+      const depthFile = sortedDepth[row.pendingIndex];
+      setRgb((current) => current.filter((file) => file !== rgbFile));
+      setDepth((current) => current.filter((file) => file !== depthFile));
+    }
+    setPage(currentPage);
+  }
 
   return (
     <dialog
@@ -44,7 +91,7 @@ export default function ImageImportDialog({ images, onAdd, onClose }: Props) {
         if (!event.currentTarget.open) onClose();
       }}
     >
-      <h2 id="image-import-title">Add images</h2>
+      <h2 id="image-import-title">Manage images</h2>
       <p>
         Select equal numbers of RGB images and depth maps. Each group is sorted
         in lexicographic filename order, then paired by position.
@@ -59,6 +106,7 @@ export default function ImageImportDialog({ images, onAdd, onClose }: Props) {
             aria-label="Select RGB images"
             onChange={(event) => {
               setRgb(Array.from(event.target.files ?? []));
+              event.target.value = "";
               setPage(0);
             }}
           />
@@ -73,6 +121,7 @@ export default function ImageImportDialog({ images, onAdd, onClose }: Props) {
             aria-label="Select depth maps"
             onChange={(event) => {
               setDepth(Array.from(event.target.files ?? []));
+              event.target.value = "";
               setPage(0);
             }}
           />
@@ -81,81 +130,98 @@ export default function ImageImportDialog({ images, onAdd, onClose }: Props) {
       </div>
       <p className="image-import-hint">
         Depth maps: aligned 16-bit grayscale, non-interlaced PNG. Example order:
-        1.png, 10.png, 2.png. Existing pairs and annotations are kept.
+        1.png, 10.png, 2.png.
       </p>
-      {hasSelection && (
-        <>
-          <div className="image-pair-preview">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">RGB image</th>
-                  <th scope="col">Depth map</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from(
-                  { length: Math.min(PAGE_SIZE, total - page * PAGE_SIZE) },
-                  (_, offset) => {
-                    const index = page * PAGE_SIZE + offset;
-                    return (
-                      <tr key={index}>
-                        <td title={sortedRgb[index]?.name}>
-                          {sortedRgb[index]?.name ?? "—"}
-                        </td>
-                        <td title={sortedDepth[index]?.name}>
-                          {sortedDepth[index]?.name ?? "—"}
-                        </td>
-                      </tr>
-                    );
-                  },
-                )}
-              </tbody>
-            </table>
-          </div>
-          {pageCount > 1 && (
-            <div className="image-import-pagination">
-              <button
-                type="button"
-                disabled={page === 0}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </button>
-              <span>
-                {page + 1} / {pageCount}
-              </span>
-              <button
-                type="button"
-                disabled={page + 1 === pageCount}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </button>
-            </div>
-          )}
-          {error ? (
-            <p role="alert" className="image-import-error">
-              {error}
-            </p>
-          ) : (
-            <p>
-              Check the pairs before adding. Missing files can shift the
-              pairing.
-            </p>
-          )}
-        </>
+      <div className="image-pair-preview">
+        <table aria-label="Image pairs">
+          <thead>
+            <tr>
+              <th scope="col">RGB image</th>
+              <th scope="col">Depth map</th>
+              <th scope="col" className="image-pair-actions">
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={3}>No image pairs.</td>
+              </tr>
+            ) : (
+              rows
+                .slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+                .map((row) => (
+                  <tr key={row.key}>
+                    <td title={row.rgbName}>
+                      {row.pendingIndex !== null && (
+                        <span className="image-pair-new">New</span>
+                      )}
+                      {row.rgbName ?? "—"}
+                    </td>
+                    <td title={row.depthName}>{row.depthName ?? "—"}</td>
+                    <td className="image-pair-actions">
+                      <button
+                        type="button"
+                        aria-label={`Delete pair ${row.rgbName ?? row.depthName}`}
+                        onClick={() => deletePair(row)}
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      {pageCount > 1 && (
+        <div className="image-import-pagination">
+          <button
+            type="button"
+            disabled={currentPage === 0}
+            onClick={() => setPage(currentPage - 1)}
+          >
+            Previous
+          </button>
+          <span>
+            {currentPage + 1} / {pageCount}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage + 1 === pageCount}
+            onClick={() => setPage(currentPage + 1)}
+          >
+            Next
+          </button>
+        </div>
       )}
+      {error && (
+        <p role="alert" className="image-import-error">
+          {error}
+        </p>
+      )}
+      {hasSelection && !error && (
+        <p>
+          Check the pairs before applying. Missing files can shift the pairing.
+        </p>
+      )}
+      <p className="image-import-hint">
+        Apply saves additions and deletions. Deleting a pair also removes its
+        annotations. Cancel discards all changes.
+      </p>
       <div className="image-import-actions">
         <button type="button" onClick={onClose}>
           Cancel
         </button>
         <button
           type="button"
-          disabled={Boolean(error)}
-          onClick={() => onAdd(rgb, depth)}
+          disabled={
+            Boolean(error) || (!hasSelection && removedIds.length === 0)
+          }
+          onClick={() => onApply(rgb, depth, removedIds)}
         >
-          Add
+          Apply
         </button>
       </div>
     </dialog>
