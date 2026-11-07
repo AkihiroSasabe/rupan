@@ -638,10 +638,6 @@
   font-size: 14px;
 }
 
-.viewer-title-row:has(.image-navigation) .file-button-icon {
-  display: none;
-}
-
 .image-import-dialog {
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
