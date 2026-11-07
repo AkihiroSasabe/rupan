@@ -1,8 +1,5 @@
 import * as THREE from "three";
-import {
-  CadModelLoader as GLTFLoader,
-  disposeCadObject,
-} from "./cadModelResources";
+import { CadModelLoader, disposeCadObject } from "./cadModelResources";
 
 import type { CadDepthMap } from "./depthTranslationRefinement";
 import type { Camera, Pose } from "./types";
@@ -154,7 +151,7 @@ export async function createCadDepthRenderSession(
 
   let model: THREE.Object3D;
   try {
-    const gltf = await new GLTFLoader().loadAsync(cadModelUrl);
+    const gltf = await new CadModelLoader().loadAsync(cadModelUrl);
     model = gltf.scene;
     poseRoot.add(model);
   } catch (error) {

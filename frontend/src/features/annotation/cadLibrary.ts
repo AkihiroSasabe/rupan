@@ -1,10 +1,28 @@
 import type { AnnotationInstance } from "./annotationState.ts";
 
+export type CadFormat = "glb" | "stl" | "ply";
+export type CadImport = { file: File; scaleMm: number };
+
+export function cadFormat(name: string): CadFormat | null {
+  const extension = name.split(/[?#]/, 1)[0]?.split(".").pop()?.toLowerCase();
+  return extension === "glb" || extension === "stl" || extension === "ply"
+    ? extension
+    : null;
+}
+
+export function cadScaleError(scaleMm: number): string | null {
+  return Number.isFinite(scaleMm) && scaleMm > 0
+    ? null
+    : "CAD scale (mm per model unit) must be a positive, finite number.";
+}
+
 export type CadModel = {
   id: string;
   name: string;
   url: string;
   file: File | null;
+  format: CadFormat;
+  scaleMm: number;
 };
 
 export const DEFAULT_CAD_MODEL: CadModel = {
@@ -12,6 +30,8 @@ export const DEFAULT_CAD_MODEL: CadModel = {
   name: "sample.glb",
   url: "/models/sample.glb",
   file: null,
+  format: "glb",
+  scaleMm: 1,
 };
 
 function fileIdentity(file: File): string {
@@ -27,8 +47,8 @@ export function cadImportError(
   files: readonly File[],
   models: readonly CadModel[],
 ): string | null {
-  if (files.some((file) => !/\.glb$/i.test(file.name)))
-    return "CAD models must be GLB files.";
+  if (files.some((file) => !cadFormat(file.name)))
+    return "CAD models must be GLB, STL, or PLY files.";
   const identities = files.map(fileIdentity);
   const existing = new Set(
     models.flatMap((model) => (model.file ? [fileIdentity(model.file)] : [])),

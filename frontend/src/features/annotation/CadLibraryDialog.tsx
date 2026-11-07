@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cadImportError,
   cadModelLabels,
+  cadScaleError,
   cadUsage,
+  type CadImport,
   type CadModel,
 } from "./cadLibrary";
 import type { AnnotationInstance } from "./annotationState";
@@ -10,10 +12,21 @@ import type { AnnotationInstance } from "./annotationState";
 type Props = {
   models: CadModel[];
   instances: AnnotationInstance[];
-  onApply: (files: File[], removedIds: string[]) => void;
+  onApply: (imports: CadImport[], removedIds: string[]) => void;
   onClose: () => void;
 };
 const PAGE_SIZE = 50;
+const UNIT_SCALES = { mm: 1, cm: 10, m: 1000 };
+type Draft = {
+  file: File;
+  unit: keyof typeof UNIT_SCALES | "custom";
+  scale: string;
+};
+function scaleOf(draft: Draft) {
+  return draft.unit === "custom"
+    ? Number(draft.scale)
+    : UNIT_SCALES[draft.unit];
+}
 
 export default function CadLibraryDialog({
   models,
@@ -22,13 +35,17 @@ export default function CadLibraryDialog({
   onClose,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [page, setPage] = useState(0);
   const usage = useMemo(() => cadUsage(instances), [instances]);
   const labels = useMemo(() => cadModelLabels(models), [models]);
   const retained = models.filter((model) => !removedIds.includes(model.id));
-  const error = cadImportError(files, retained);
+  const error =
+    cadImportError(
+      drafts.map((draft) => draft.file),
+      retained,
+    ) ?? drafts.map((draft) => cadScaleError(scaleOf(draft))).find(Boolean);
   const rows = [
     ...retained.map((model) => ({
       key: model.id,
@@ -36,13 +53,17 @@ export default function CadLibraryDialog({
       count: usage.get(model.id) ?? 0,
       modelId: model.id,
       file: null as File | null,
+      draft: null as Draft | null,
+      scaleMm: model.scaleMm,
     })),
-    ...files.map((file, index) => ({
+    ...drafts.map((draft, index) => ({
       key: `new-${index}`,
-      name: file.name,
+      name: draft.file.name,
       count: 0,
       modelId: null as string | null,
-      file,
+      file: draft.file,
+      draft,
+      scaleMm: scaleOf(draft),
     })),
   ];
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -68,8 +89,8 @@ export default function CadLibraryDialog({
     >
       <h2 id="cad-library-title">Manage CAD models</h2>
       <p>
-        Register GLB models for use across all images. Adding models keeps
-        existing annotations unchanged.
+        Register GLB, STL, or surface PLY models for use across all images.
+        Adding models keeps existing annotations unchanged.
       </p>
       <div className="image-import-inputs">
         <label className="file-button">
@@ -77,22 +98,37 @@ export default function CadLibraryDialog({
           <input
             type="file"
             multiple
-            accept=".glb,model/gltf-binary"
+            accept=".glb,.stl,.ply"
             aria-label="Select CAD models"
             onChange={(event) => {
-              setFiles(Array.from(event.target.files ?? []));
+              setDrafts(
+                Array.from(event.target.files ?? [], (file) => ({
+                  file,
+                  unit: "mm",
+                  scale: "1",
+                })),
+              );
               event.target.value = "";
               setPage(0);
             }}
           />
         </label>
-        <span>{files.length} selected</span>
+        <span>{drafts.length} selected</span>
       </div>
+      <p className="image-import-hint">
+        Choose the source unit for each new model. Coordinates and translations
+        use mm. Custom scale is mm per model unit (e.g. 1000 for meters). The
+        default is 1; GLB files are not automatically converted. Point-only PLY
+        files are unsupported.
+      </p>
       <div className="image-pair-preview">
         <table aria-label="CAD models">
           <thead>
             <tr>
               <th scope="col">CAD model</th>
+              <th scope="col" className="cad-unit-column">
+                Source unit / scale
+              </th>
               <th scope="col" className="cad-usage-column">
                 Instances
               </th>
@@ -104,7 +140,7 @@ export default function CadLibraryDialog({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={3}>No CAD models.</td>
+                <td colSpan={4}>No CAD models.</td>
               </tr>
             ) : (
               rows
@@ -114,6 +150,53 @@ export default function CadLibraryDialog({
                     <td title={row.name}>
                       {row.file && <span className="image-pair-new">New</span>}
                       {row.name}
+                    </td>
+                    <td className="cad-unit-cell">
+                      {row.draft ? (
+                        <>
+                          <select
+                            aria-label={`Source unit for ${row.name}`}
+                            value={row.draft.unit}
+                            onChange={(event) => {
+                              const unit = event.target.value as Draft["unit"];
+                              setDrafts((current) =>
+                                current.map((draft) =>
+                                  draft === row.draft
+                                    ? { ...draft, unit }
+                                    : draft,
+                                ),
+                              );
+                            }}
+                          >
+                            <option value="mm">mm</option>
+                            <option value="cm">cm</option>
+                            <option value="m">m</option>
+                            <option value="custom">Custom</option>
+                          </select>
+                          {row.draft.unit === "custom" && (
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              aria-label={`Scale in mm per unit for ${row.name}`}
+                              value={row.draft.scale}
+                              onChange={(event) => {
+                                const scale = event.target.value;
+                                setDrafts((current) =>
+                                  current.map((draft) =>
+                                    draft === row.draft
+                                      ? { ...draft, scale }
+                                      : draft,
+                                  ),
+                                );
+                              }}
+                            />
+                          )}
+                          <span>{row.scaleMm} mm/unit</span>
+                        </>
+                      ) : (
+                        `${row.scaleMm} mm/unit`
+                      )}
                     </td>
                     <td>{row.count}</td>
                     <td className="image-pair-actions">
@@ -133,8 +216,10 @@ export default function CadLibraryDialog({
                               row.modelId!,
                             ]);
                           else
-                            setFiles((current) =>
-                              current.filter((file) => file !== row.file),
+                            setDrafts((current) =>
+                              current.filter(
+                                (draft) => draft.file !== row.file,
+                              ),
                             );
                           setPage(currentPage);
                         }}
@@ -184,8 +269,16 @@ export default function CadLibraryDialog({
         </button>
         <button
           type="button"
-          disabled={Boolean(error) || (!files.length && !removedIds.length)}
-          onClick={() => onApply(files, removedIds)}
+          disabled={Boolean(error) || (!drafts.length && !removedIds.length)}
+          onClick={() =>
+            onApply(
+              drafts.map((draft) => ({
+                file: draft.file,
+                scaleMm: scaleOf(draft),
+              })),
+              removedIds,
+            )
+          }
         >
           Apply
         </button>

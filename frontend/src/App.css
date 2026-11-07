@@ -621,6 +621,25 @@
   width: 90px;
 }
 
+.cad-unit-column {
+  width: 150px;
+}
+
+.cad-unit-cell select,
+.cad-unit-cell input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 4px;
+  font: inherit;
+}
+
+.cad-unit-cell span {
+  display: block;
+  color: #4b5563;
+  font-size: 11px;
+}
+
 .image-navigation-count {
   flex: 0 0 auto;
   color: #4b5563;

@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import {
-  CadModelLoader as GLTFLoader,
-  disposeCadObject,
-} from "./cadModelResources";
+import { CadModelLoader, disposeCadObject } from "./cadModelResources";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 import { poseToThreeMatrix } from "./ScreenSpacePoseGizmo";
@@ -164,7 +161,7 @@ function CadOverlay({
     roots.clear();
 
     let isActive = true;
-    const gltfLoader = new GLTFLoader();
+    const gltfLoader = new CadModelLoader();
     const coordinateFrameLoader = new PLYLoader();
 
     instances.forEach((instance) => {

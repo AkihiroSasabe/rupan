@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
-import {
-  CadModelLoader as GLTFLoader,
-  disposeCadObject,
-} from "./cadModelResources";
+import { CadModelLoader, disposeCadObject } from "./cadModelResources";
 
 import { decodeDepthPng, type DepthImage } from "./depthPng";
 import type { Camera, Pose, PoseDisplayInstance } from "./types";
@@ -627,7 +624,7 @@ function PointCloudViewer({
 
     let loadedCad: THREE.Object3D | null = null;
     let isActive = true;
-    const loader = new GLTFLoader();
+    const loader = new CadModelLoader();
     loader.load(
       cadModelUrl,
       (gltf) => {
@@ -725,7 +722,7 @@ function PointCloudViewer({
     otherPoseRoots.clear();
 
     let isActive = true;
-    const loader = new GLTFLoader();
+    const loader = new CadModelLoader();
 
     otherPoseInstances.forEach((instance) => {
       const poseRoot = new THREE.Group();

@@ -7,11 +7,8 @@ import * as THREE from "three";
 // Three.jsで、マウス操作で3Dビューを回転・拡大縮小・移動できるようにする追加機能（addon）
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 
-// Three.jsで、.gltf / .glb 形式の3Dモデル（CADモデルなど）を読み込むための追加機能（addon）
-import {
-  CadModelLoader as GLTFLoader,
-  disposeCadObject,
-} from "./cadModelResources";
+// CADの形式と単位を統一して読み込む共通処理
+import { CadModelLoader, disposeCadObject } from "./cadModelResources";
 
 // Three.jsで3D空間に番号を表示するための追加機能（addon）
 import {
@@ -296,12 +293,11 @@ function CadViewer({
     scene.add(markerGroup);
     markerGroupRef.current = markerGroup;
 
-    // GLB Load
-    // GLTFLoader は .gltf / .glb 形式を読むためのローダー
-    const loader = new GLTFLoader();
+    // GLB・STL・PLYを共通のmm座標で読み込む。
+    const loader = new CadModelLoader();
     let isDisposed = false;
 
-    // GLB を非同期に読む
+    // CADを非同期に読む
     // load() は直ちにモデルを返さない。
     // ファイル取得・解析には時間がかかるため、非同期に開始してから先へ進む。
     // load関数の引数は以下の通り。
@@ -317,13 +313,13 @@ function CadViewer({
 
       // 読み込み成功時の処理。
       // gltf に読み込んだ結果が入る。
-      // 「GLBのロードが完了したら、この関数を呼べ」という意味
+      // CADの読み込み完了後に呼ばれる。
       (gltf) => {
         if (isDisposed) {
           disposeCadObject(gltf.scene);
           return;
         }
-        // GLB内のモデル群・メッシュ・変換情報を含むルートノード
+        // 形式に依存しないCADのルートノード
         const model = gltf.scene;
 
         // modelRef.current に保存しておくことで、
@@ -400,9 +396,13 @@ function CadViewer({
       // 読込失敗時の処理。
       (error) => {
         // モデルの読み込みに失敗したら、ブラウザの開発者ツールのConsoleにエラーを出す
-        console.error("Failed to load GLB:", error);
+        console.error("Failed to load CAD:", error);
         if (!isDisposed)
-          setModelError("Failed to load the selected CAD model.");
+          setModelError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load the selected CAD model.",
+          );
       },
     );
 
@@ -420,7 +420,7 @@ function CadViewer({
       }
       const model = modelRef.current;
 
-      // GLBがまだロード中なら、クリック計算はできない。そのため処理を何もせず終了。
+      // CADがまだ読み込み中なら、クリック計算はしない。
       if (!model) {
         return;
       }
@@ -461,7 +461,7 @@ function CadViewer({
       const intersections = raycaster.intersectObject(
         model,
         true, // 第2引数の true は、model 配下の子オブジェクトも再帰的に調べる指定。
-        // GLBは通常、ルートノードの下に複数メッシュを持つ。
+        // CADのルートノード配下にあるメッシュを調べる。
       );
 
       if (

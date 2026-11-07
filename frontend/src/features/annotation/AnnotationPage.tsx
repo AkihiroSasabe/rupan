@@ -12,10 +12,14 @@ import ImageImportDialog from "./ImageImportDialog";
 import CadLibraryDialog from "./CadLibraryDialog";
 import {
   cadImportError,
+  cadFormat,
+  cadScaleError,
   cadUsage,
   DEFAULT_CAD_MODEL,
   type CadModel,
+  type CadImport,
 } from "./cadLibrary";
+import { registerCadSource, unregisterCadSource } from "./cadModelResources";
 import {
   createImageEditor,
   pairImageFiles,
@@ -323,7 +327,10 @@ function AnnotationPage() {
     const uploadedCadUrls = uploadedCadUrlsRef.current;
     return () => {
       // アップロードしたCADの一時URLは、共有中のインスタンスがあるため画面終了時にまとめて解放する。
-      uploadedCadUrls.forEach((url) => URL.revokeObjectURL(url));
+      uploadedCadUrls.forEach((url) => {
+        unregisterCadSource(url);
+        URL.revokeObjectURL(url);
+      });
     };
   }, []);
 
@@ -509,23 +516,35 @@ function AnnotationPage() {
     clearAllDepthRefinements();
   }
 
-  function applyCadLibraryChanges(files: File[], removedIds: string[]) {
+  function applyCadLibraryChanges(imports: CadImport[], removedIds: string[]) {
     const usage = cadUsage(globalAnnotation.instances);
     const removed = new Set(removedIds.filter((id) => !usage.get(id)));
     const retained = cadModels.filter((model) => !removed.has(model.id));
-    if (cadImportError(files, retained)) return;
-    const added = files.map((file): CadModel => {
+    if (
+      cadImportError(
+        imports.map((entry) => entry.file),
+        retained,
+      ) ||
+      imports.some((entry) => cadScaleError(entry.scaleMm))
+    )
+      return;
+    const added = imports.map(({ file, scaleMm }): CadModel => {
       const url = URL.createObjectURL(file);
+      const format = cadFormat(file.name)!;
+      registerCadSource(url, { format, scaleMm });
       uploadedCadUrlsRef.current.add(url);
       return {
         id: `cad-model-${nextCadModelIdRef.current++}`,
         name: file.name,
         url,
         file,
+        format,
+        scaleMm,
       };
     });
     for (const model of cadModels) {
       if (removed.has(model.id) && model.file) {
+        unregisterCadSource(model.url);
         URL.revokeObjectURL(model.url);
         uploadedCadUrlsRef.current.delete(model.url);
       }
