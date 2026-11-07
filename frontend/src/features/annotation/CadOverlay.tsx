@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  CadModelLoader as GLTFLoader,
+  disposeCadObject,
+} from "./cadModelResources";
 import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
 
 import { poseToThreeMatrix } from "./ScreenSpacePoseGizmo";
-import type {
-  AxisDisplayMode,
-  Camera,
-  PoseDisplayInstance,
-} from "./types";
+import type { AxisDisplayMode, Camera, PoseDisplayInstance } from "./types";
 
 type CadOverlayProps = {
   camera: Camera;
@@ -21,16 +20,7 @@ type CadOverlayProps = {
 };
 
 function disposeObject(object: THREE.Object3D) {
-  object.traverse((child) => {
-    if (!(child instanceof THREE.Mesh || child instanceof THREE.Line)) {
-      return;
-    }
-    child.geometry.dispose();
-    const materials = Array.isArray(child.material)
-      ? child.material
-      : [child.material];
-    materials.forEach((material) => material.dispose());
-  });
+  disposeCadObject(object);
 }
 
 function CadOverlay({
@@ -205,7 +195,7 @@ function CadOverlay({
               ? object.material
               : [object.material];
             const overlayMaterials = sourceMaterials.map((material) => {
-              const cloned = material.clone();
+              const cloned = material;
               cloned.transparent = true;
               cloned.opacity =
                 current?.isActive || showAllPosesRef.current

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  CadModelLoader as GLTFLoader,
+  disposeCadObject,
+} from "./cadModelResources";
 
 import { decodeDepthPng, type DepthImage } from "./depthPng";
 import type { Camera, Pose, PoseDisplayInstance } from "./types";
@@ -27,7 +30,7 @@ import type { ImageFileSource } from "./imageCollection";
 type PointCloudViewerProps = {
   camera: Camera | null;
   pose: Pose | null;
-  cadModelUrl: string;
+  cadModelUrl: string | null;
   otherPoseInstances: PoseDisplayInstance[];
   showAllPoses: boolean;
   onDepthSourceChange: (
@@ -178,16 +181,7 @@ function calculateDepthStatistics(
 }
 
 function disposeObject(object: THREE.Object3D) {
-  object.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) {
-      return;
-    }
-    child.geometry.dispose();
-    const materials = Array.isArray(child.material)
-      ? child.material
-      : [child.material];
-    materials.forEach((material) => material.dispose());
-  });
+  disposeCadObject(object);
 }
 
 function removePointCloud(scene: THREE.Scene, pointCloud: THREE.Points | null) {
@@ -614,7 +608,7 @@ function PointCloudViewer({
     const scene = sceneRef.current;
     const renderer = rendererRef.current;
     const controls = controlsRef.current;
-    if (!scene || !renderer || !controls) {
+    if (!scene || !renderer || !controls || !cadModelUrl) {
       return;
     }
 
@@ -650,7 +644,7 @@ function PointCloudViewer({
             ? child.material
             : [child.material];
           const overlayMaterials = originalMaterials.map((material) => {
-            const cloned = material.clone();
+            const cloned = material;
             cloned.transparent = true;
             cloned.opacity = 0.7;
             cloned.depthWrite = false;
@@ -756,7 +750,7 @@ function PointCloudViewer({
               ? child.material
               : [child.material];
             const overlayMaterials = sourceMaterials.map((material) => {
-              const cloned = material.clone();
+              const cloned = material;
               cloned.transparent = true;
               cloned.opacity = showAllPoses ? 0.7 : 0.24;
               cloned.depthWrite = false;

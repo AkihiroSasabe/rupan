@@ -10,7 +10,11 @@ import type {
 
 export type AnnotationInstance = {
   id: string;
+  // 画像ごとの2D対応・姿勢を、共通の3D点から分けて管理する。
+  imageId: string | null;
   number: number;
+  // 同名ファイルでも混同しないよう、登録したCADの識別子を使う。
+  cadModelId: string;
   cadModelUrl: string;
   cadFileName: string;
   correspondences: CorrespondenceReference[];
@@ -35,10 +39,14 @@ export function createAnnotationInstance(
   number: number,
   cadModelUrl = "/models/sample.glb",
   cadFileName = "sample.glb",
+  imageId: string | null = null,
+  cadModelId = cadModelUrl,
 ): AnnotationInstance {
   return {
     id,
+    imageId,
     number,
+    cadModelId,
     cadModelUrl,
     cadFileName,
     correspondences: [],
@@ -64,18 +72,23 @@ export function pointsEqual(a: Point3, b: Point3): boolean {
 
 export function cadPointsForModel(
   state: AnnotationState,
-  cadModelUrl: string,
+  cadModelId: string,
 ): CadPointOption[] {
+  // 画像が多い場合も、参照数は全インスタンスを一度調べて集計する。
+  const usage = new Map<string, number>();
+  for (const instance of state.instances) {
+    if (instance.cadModelId !== cadModelId) continue;
+    const ids = new Set(
+      instance.correspondences.map((item) => item.cadPointId),
+    );
+    for (const id of ids) usage.set(id, (usage.get(id) ?? 0) + 1);
+  }
   return state.cadPoints
-    .filter((point) => point.cadModelUrl === cadModelUrl)
+    .filter((point) => point.cadModelId === cadModelId)
     .map((point, index) => ({
       ...point,
       label: cadPointLabel(index),
-      instanceCount: state.instances.filter(
-        (instance) =>
-          instance.cadModelUrl === cadModelUrl &&
-          instance.correspondences.some((item) => item.cadPointId === point.id),
-      ).length,
+      instanceCount: usage.get(point.id) ?? 0,
     }));
 }
 
@@ -87,7 +100,7 @@ export function resolveCorrespondences(
   const pointsById = new Map(cadPoints.map((point) => [point.id, point]));
   return instance.correspondences.map((reference) => {
     const point = pointsById.get(reference.cadPointId);
-    if (!point || point.cadModelUrl !== instance.cadModelUrl) {
+    if (!point || point.cadModelId !== instance.cadModelId) {
       throw new Error("CAD point reference is invalid.");
     }
     return { ...reference, objectPoint: point.objectPoint };
@@ -98,7 +111,7 @@ export function replaceInstances(
   state: AnnotationState,
   instances: AnnotationInstance[],
 ): AnnotationState {
-  // 対応点・インスタンス・CADの削除や画像の切り替えで、未使用になった点を同時に除去する。
+  // 全画像のインスタンスを調べ、最後の参照が消えた共有点だけを除去する。
   const usedIds = new Set(
     instances.flatMap((instance) =>
       instance.correspondences.map((item) => item.cadPointId),
@@ -143,8 +156,7 @@ export function addCorrespondenceToState(
     if (
       !cadPoints.some(
         (point) =>
-          point.id === selection.id &&
-          point.cadModelUrl === instance.cadModelUrl,
+          point.id === selection.id && point.cadModelId === instance.cadModelId,
       )
     )
       return state;
@@ -154,6 +166,7 @@ export function addCorrespondenceToState(
       ...cadPoints,
       {
         id: selection.id,
+        cadModelId: instance.cadModelId,
         cadModelUrl: instance.cadModelUrl,
         objectPoint: selection.objectPoint,
       },
@@ -178,6 +191,17 @@ export function addCorrespondenceToState(
         : item,
     ),
   };
+}
+
+export function replaceImageInstances(
+  state: AnnotationState,
+  imageId: string,
+  instances: AnnotationInstance[],
+): AnnotationState {
+  return replaceInstances(state, [
+    ...state.instances.filter((instance) => instance.imageId !== imageId),
+    ...instances.map((instance) => ({ ...instance, imageId })),
+  ]);
 }
 
 export function removeCorrespondenceFromState(

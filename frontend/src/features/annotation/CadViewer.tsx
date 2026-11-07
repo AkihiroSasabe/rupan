@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 // Three.js本体。3D空間、カメラ、光、形状などを作る機能
 // "import * as THREE" は Three.js由来の機能だと分かりやすくする書き方
@@ -9,7 +8,10 @@ import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 
 // Three.jsで、.gltf / .glb 形式の3Dモデル（CADモデルなど）を読み込むための追加機能（addon）
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  CadModelLoader as GLTFLoader,
+  disposeCadObject,
+} from "./cadModelResources";
 
 // Three.jsで3D空間に番号を表示するための追加機能（addon）
 import {
@@ -32,6 +34,7 @@ import {
   type ViewerCamera,
 } from "./viewerProjection";
 import ViewerFileHeader from "./ViewerFileHeader";
+import { cadModelLabels, type CadModel } from "./cadLibrary";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと
@@ -41,13 +44,15 @@ type CadViewerProps = {
   cadPoints: CadPointOption[];
   correspondences: LinkedCorrespondence[];
   editingCorrespondence: LinkedCorrespondence | null;
-  cadModelUrl: string;
-  cadFileName: string;
+  cadModelUrl: string | null;
+  cadModels: CadModel[];
+  selectedCadModelId: string;
+  canSelectCadModel: boolean;
+  onSelectCadModel: (id: string) => void;
+  onOpenCadLibrary: () => void;
   isPointSelectionEnabled: boolean;
-  isFileSelectionEnabled?: boolean;
   onPointChange: (point: Point3) => void;
   onCadPointSelect: (id: string) => void;
-  onCadChange: (file: File) => void;
 };
 
 type CadBounds = {
@@ -73,13 +78,17 @@ function CadViewer({
   correspondences,
   editingCorrespondence,
   cadModelUrl,
-  cadFileName,
+  cadModels,
+  selectedCadModelId,
+  canSelectCadModel,
+  onSelectCadModel,
+  onOpenCadLibrary,
   isPointSelectionEnabled,
-  isFileSelectionEnabled = true,
   onPointChange,
   onCadPointSelect,
-  onCadChange,
 }: CadViewerProps) {
+  const modelLabels = useMemo(() => cadModelLabels(cadModels), [cadModels]);
+  const [modelError, setModelError] = useState<string | null>(null);
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
   //
   // React Component内の実際の <div> をThree.jsから触るための参照
@@ -179,6 +188,8 @@ function CadViewer({
     }
     const measuredContainer = container;
     // 3D モデル、ライト、マーカーを配置する空間
+    setModelError(null);
+    if (!cadModelUrl) return;
     const scene = new THREE.Scene();
     // 背景色を濃紺系 (0x111827) にする。
     scene.background = new THREE.Color(0x111827);
@@ -308,7 +319,10 @@ function CadViewer({
       // gltf に読み込んだ結果が入る。
       // 「GLBのロードが完了したら、この関数を呼べ」という意味
       (gltf) => {
-        if (isDisposed) return;
+        if (isDisposed) {
+          disposeCadObject(gltf.scene);
+          return;
+        }
         // GLB内のモデル群・メッシュ・変換情報を含むルートノード
         const model = gltf.scene;
 
@@ -387,6 +401,8 @@ function CadViewer({
       (error) => {
         // モデルの読み込みに失敗したら、ブラウザの開発者ツールのConsoleにエラーを出す
         console.error("Failed to load GLB:", error);
+        if (!isDisposed)
+          setModelError("Failed to load the selected CAD model.");
       },
     );
 
@@ -565,7 +581,9 @@ function CadViewer({
         if (object instanceof CSS2DObject) object.element.remove();
       });
       markerGroup.clear();
+      if (modelRef.current) disposeCadObject(modelRef.current);
       renderer.dispose();
+      renderer.forceContextLoss();
 
       modelRef.current = null;
       markerGroupRef.current = null;
@@ -623,18 +641,6 @@ function CadViewer({
     controls.setGizmosVisible(false);
     navigationCube.setMainCamera(nextCamera);
   }, [projectionType]);
-
-  // ファイル選択欄からGLB形式のCADを選んだとき、親コンポーネントへ渡す。
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    onCadChange(file);
-    // 同じファイルを続けて選び直した場合にも、変更イベントが発生するようにする。
-    event.target.value = "";
-  }
 
   /* 2つ目のuseEffect()。
    * 現在選択中のPoint3と、Three.js側の赤markerを同期する。
@@ -785,12 +791,26 @@ function CadViewer({
       <div className="viewer-header">
         <ViewerFileHeader
           title="CAD"
-          fileName={cadFileName}
-          accept=".glb,model/gltf-binary"
-          openLabel="Open CAD model"
-          onFileChange={handleFileChange}
-          disabled={!isFileSelectionEnabled}
-        />
+          fileName={null}
+          openLabel="Open CAD models"
+          onOpen={onOpenCadLibrary}
+        >
+          <select
+            className="cad-model-picker"
+            aria-label="Instance CAD model"
+            title={modelLabels.get(selectedCadModelId)}
+            value={selectedCadModelId}
+            disabled={!canSelectCadModel}
+            onChange={(event) => onSelectCadModel(event.target.value)}
+          >
+            {!cadModels.length && <option value="">No CAD models</option>}
+            {cadModels.map((model) => (
+              <option key={model.id} value={model.id}>
+                {modelLabels.get(model.id)}
+              </option>
+            ))}
+          </select>
+        </ViewerFileHeader>
 
         <div className="viewer-details-layout">
           <div className="viewer-details-row cad-details-row">
@@ -865,7 +885,16 @@ function CadViewer({
         </div>
       </div>
 
-      <div ref={containerRef} className="viewer-content cad-viewer"></div>
+      <div ref={containerRef} className="viewer-content cad-viewer">
+        {(modelError || !cadModelUrl) && (
+          <p
+            className="point-cloud-message"
+            role={modelError ? "alert" : undefined}
+          >
+            {modelError ?? "Use Open to register CAD models."}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

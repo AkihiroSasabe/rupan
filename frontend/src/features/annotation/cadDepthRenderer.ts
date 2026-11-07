@@ -1,5 +1,8 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  CadModelLoader as GLTFLoader,
+  disposeCadObject,
+} from "./cadModelResources";
 
 import type { CadDepthMap } from "./depthTranslationRefinement";
 import type { Camera, Pose } from "./types";
@@ -70,16 +73,7 @@ function setProjectionMatrix(
 }
 
 function disposeModel(model: THREE.Object3D) {
-  model.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) {
-      return;
-    }
-    object.geometry.dispose();
-    const materials = Array.isArray(object.material)
-      ? object.material
-      : [object.material];
-    materials.forEach((material) => material.dispose());
-  });
+  disposeCadObject(model);
 }
 
 export async function createCadDepthRenderSession(

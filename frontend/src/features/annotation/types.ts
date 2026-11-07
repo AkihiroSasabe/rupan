@@ -28,6 +28,7 @@ export type LinkedCorrespondence = Correspondence & {
 
 export type CadPoint = {
   id: string;
+  cadModelId: string;
   cadModelUrl: string;
   objectPoint: Point3;
 };
