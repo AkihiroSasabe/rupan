@@ -203,7 +203,7 @@ export function parseCadMesh(data: ArrayBuffer, format: "stl" | "ply") {
       geometry.computeVertexNormals();
     }
     geometry.computeBoundingSphere();
-    return new THREE.Mesh(
+    const mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshStandardMaterial({
         color: geometry.hasAttribute("color") ? 0xffffff : 0xb9c4d0,
@@ -211,8 +211,12 @@ export function parseCadMesh(data: ArrayBuffer, format: "stl" | "ply") {
         roughness: 0.65,
         metalness: 0,
         side: THREE.DoubleSide,
+        // PLYの保存済み頂点法線に依存せず、形状から面の陰影を描く。
+        flatShading: format === "ply",
       }),
     );
+    mesh.userData.cadFormat = format;
+    return mesh;
   } catch (error) {
     geometry.dispose();
     throw error;

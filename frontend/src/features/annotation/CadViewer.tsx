@@ -32,6 +32,7 @@ import {
 } from "./viewerProjection";
 import ViewerFileHeader from "./ViewerFileHeader";
 import { cadModelLabels, type CadModel } from "./cadLibrary";
+import { createCadShadingController, type CadShadingMode } from "./cadShading";
 
 // props とは、 properties の略で、
 // React コンポーネントに親から渡す「入力値・設定」のこと
@@ -86,6 +87,15 @@ function CadViewer({
 }: CadViewerProps) {
   const modelLabels = useMemo(() => cadModelLabels(cadModels), [cadModels]);
   const [modelError, setModelError] = useState<string | null>(null);
+  const [shadingMode, setShadingMode] = useState<CadShadingMode>("flat");
+  const shadingModeRef = useRef(shadingMode);
+  shadingModeRef.current = shadingMode;
+  const shadingControllerRef = useRef<ReturnType<
+    typeof createCadShadingController
+  > | null>(null);
+  const isPlyModel =
+    cadModels.find((model) => model.id === selectedCadModelId)?.format ===
+    "ply";
   // useRef は useState と違って、値を書き換えても画面の再描画を起こさない「参照・保持用」の変数
   //
   // React Component内の実際の <div> をThree.jsから触るための参照
@@ -255,8 +265,8 @@ function CadViewer({
     // Light
     // 全方向から当たる環境光。影になる部分が真っ黒になるのを防ぐ
     const ambientLight = new THREE.AmbientLight(
-      0xffffff, // color — The light's color
-      1.5, // intensity — The light's strength/intensity
+      0xffffff, // 光の色
+      1.5, // 光の強さ
     );
     scene.add(ambientLight);
 
@@ -268,6 +278,8 @@ function CadViewer({
     scene.add(directionalLight);
     // DirectionalLightのtargetはsceneに追加しないと、位置の更新が反映されない。
     scene.add(directionalLight.target);
+    let useShapeLighting = false;
+    const lightOffset = new THREE.Vector3();
 
     // 現在選択中の点を、赤い3本の直交線で示す。
     // 登録済みCorrespondenceや編集中のCorrespondenceとは別に管理する。
@@ -321,6 +333,12 @@ function CadViewer({
         }
         // 形式に依存しないCADのルートノード
         const model = gltf.scene;
+        const shadingController = createCadShadingController(model);
+        shadingControllerRef.current = shadingController;
+        shadingController.setMode(shadingModeRef.current);
+        useShapeLighting = shadingController.supported;
+        // PLYでは環境光を控え、面の向きによる明暗差を出す。
+        ambientLight.intensity = useShapeLighting ? 0.5 : 1.5;
 
         // modelRef.current に保存しておくことで、
         // 後のクリック処理から同じモデルを参照できる
@@ -515,6 +533,12 @@ function CadViewer({
         return;
       }
       directionalLight.position.copy(renderCamera.position);
+      if (useShapeLighting) {
+        // 視点に追従する斜め上の光で、正面に近い面同士にも明暗差を付ける。
+        const distance = renderCamera.position.distanceTo(controls.target);
+        lightOffset.set(-0.35, 0.5, 0).applyQuaternion(renderCamera.quaternion);
+        directionalLight.position.addScaledVector(lightOffset, distance);
+      }
       directionalLight.target.position.copy(controls.target);
 
       // 現在のカメラからシーンをCanvasへ描画
@@ -564,6 +588,8 @@ function CadViewer({
       // JavaScriptではThree.jsのGPUリソースを明示的に dispose(=処分) することが重要
       controls.dispose();
       navigationCube.dispose();
+      shadingControllerRef.current?.dispose();
+      shadingControllerRef.current = null;
 
       currentMarkerGeometries.forEach((geometry) => geometry.dispose());
       currentMarkerMaterial.dispose();
@@ -605,6 +631,11 @@ function CadViewer({
       }
     };
   }, [cadModelUrl, onPointChange]);
+
+  useEffect(() => {
+    // カメラや選択点を作り直さず、現在のモデルの陰影だけを切り替える。
+    shadingControllerRef.current?.setMode(shadingMode);
+  }, [shadingMode]);
 
   useEffect(() => {
     const currentCamera = renderCameraRef.current;
@@ -787,7 +818,7 @@ function CadViewer({
   ]);
 
   return (
-    <section className="viewer-panel">
+    <section className="viewer-panel cad-panel">
       <div className="viewer-header">
         <ViewerFileHeader
           title="CAD"
@@ -812,7 +843,7 @@ function CadViewer({
           </select>
         </ViewerFileHeader>
 
-        <div className="viewer-details-layout">
+        <div className="viewer-details-layout cad-details-layout">
           <div className="viewer-details-row cad-details-row">
             {cadBounds && (
               <div className="image-point-info cad-bounds">
@@ -834,22 +865,39 @@ function CadViewer({
               </div>
             )}
           </div>
-          <div className="cad-side-controls">
-            <label className="projection-control">
-              Projection
-              <select
-                value={projectionType}
-                onChange={(event) =>
-                  setProjectionType(event.target.value as ProjectionType)
-                }
-              >
-                <option value="orthographic">Orthographic</option>
-                <option value="perspective">Perspective</option>
-              </select>
-            </label>
+          <div className="cad-controls">
+            <div className="cad-side-controls">
+              {isPlyModel && (
+                <label className="projection-control">
+                  Shading:
+                  <select
+                    aria-label="CAD shading"
+                    value={shadingMode}
+                    onChange={(event) =>
+                      setShadingMode(event.target.value as CadShadingMode)
+                    }
+                  >
+                    <option value="flat">Flat</option>
+                    <option value="smooth">Smooth</option>
+                  </select>
+                </label>
+              )}
+              <label className="projection-control">
+                Projection:
+                <select
+                  value={projectionType}
+                  onChange={(event) =>
+                    setProjectionType(event.target.value as ProjectionType)
+                  }
+                >
+                  <option value="orthographic">Orthographic</option>
+                  <option value="perspective">Perspective</option>
+                </select>
+              </label>
+            </div>
             {point && (
               <div className="image-point-info cad-selected-control">
-                <span>selected:</span>
+                <span>Selected:</span>
                 <span className="cad-selected-point">
                   (
                   {(["x", "y", "z"] as const).map((axis, index) => (

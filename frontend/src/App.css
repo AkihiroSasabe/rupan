@@ -1126,10 +1126,11 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 
 .cad-bounds {
   display: grid;
-  grid-template-columns: auto max-content;
+  grid-template-columns: auto minmax(0, 1fr);
   column-gap: 6px;
 
   width: fit-content;
+  max-width: 100%;
 
   font-variant-numeric: tabular-nums;
 }
@@ -1138,11 +1139,41 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   text-align: right;
 }
 
-.cad-side-controls {
+.cad-controls {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.cad-side-controls {
+  display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.cad-details-layout {
+  row-gap: 4px;
+}
+
+.cad-panel {
+  container-type: inline-size;
+}
+
+/* 狭い幅では寸法を別段へ移し、操作欄の2行と数値の読みやすさを保つ。 */
+@container (max-width: 570px) {
+  .cad-details-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cad-controls {
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .cad-details-row {
+    grid-row: 2;
+  }
 }
 
 .cad-selected-control {
