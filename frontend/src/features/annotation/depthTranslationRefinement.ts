@@ -1,4 +1,4 @@
-import type { DepthImage } from "./depthPng";
+import { isValidDepth, type DepthImage } from "./depthImage.ts";
 import type { Camera, Point2, Pose } from "./types";
 
 export type CadDepthMap = {
@@ -91,15 +91,12 @@ export function analyzeDepthResiduals(
 
     const observedValue = observedDepth.values[index];
     const renderedDepth = cadDepth.values[index];
-    if (
-      observedValue === 0 ||
-      !Number.isFinite(renderedDepth) ||
-      renderedDepth <= 0
-    ) {
+    if (!isValidDepth(observedValue) || !isValidDepth(renderedDepth)) {
       continue;
     }
 
     const observedDepthMm = observedValue * depthScaleMm;
+    if (!isValidDepth(observedDepthMm)) continue;
     const residual = observedDepthMm - renderedDepth;
     residuals.push(residual);
     absoluteResiduals.push(Math.abs(residual));

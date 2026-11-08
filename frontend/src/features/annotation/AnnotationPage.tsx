@@ -36,7 +36,7 @@ import EstimatedPosePanel from "./EstimatedPosePanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
-import type { DepthImage } from "./depthPng";
+import type { DepthImage } from "./depthImage";
 import {
   analyzeDepthResiduals,
   createMaskCentroidRayPose,
@@ -900,7 +900,12 @@ function AnnotationPage() {
     restoreImageEditor(id, target);
   }
 
-  function applyImageChanges(rgb: File[], depth: File[], removedIds: string[]) {
+  function applyImageChanges(
+    rgb: File[],
+    depth: File[],
+    removedIds: string[],
+    importedDepthScaleMm: number,
+  ) {
     const removed = new Set(removedIds);
     const retained = images.filter((image) => !removed.has(image.id));
     const added =
@@ -923,7 +928,7 @@ function AnnotationPage() {
       const initial = createImageEditor(
         `instance-${nextInstanceIdRef.current++}`,
         camera,
-        depthScaleMm,
+        importedDepthScaleMm,
         displayedCadModel?.url,
         displayedCadModel?.name,
       );
@@ -1033,6 +1038,7 @@ function AnnotationPage() {
       {isImportOpen && (
         <ImageImportDialog
           images={images}
+          depthScaleMm={depthScaleMm}
           onApply={applyImageChanges}
           onClose={() => setIsImportOpen(false)}
         />

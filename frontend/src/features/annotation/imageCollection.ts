@@ -62,8 +62,8 @@ export function imageImportError(
   if (rgb.some((file) => !/\.(png|jpe?g|webp|bmp)$/i.test(file.name))) {
     return "RGB images must be PNG, JPEG, WebP, or BMP files.";
   }
-  if (depth.some((file) => !/\.png$/i.test(file.name)))
-    return "Depth maps must be PNG files.";
+  if (depth.some((file) => !/\.(png|tiff?)$/i.test(file.name)))
+    return "Depth maps must be PNG or TIFF files.";
   if (
     [rgb, depth].some(
       (files) => new Set(files.map((file) => file.name)).size !== files.length,

@@ -1,13 +1,7 @@
 import { unzlibSync } from "fflate";
-
-export type DepthImage = {
-  width: number;
-  height: number;
-  values: Uint16Array;
-};
+import { MAX_DEPTH_PIXELS, type DepthImage } from "./depthImage.ts";
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-const MAX_DEPTH_PIXELS = 16_777_216;
 
 function readUint32(bytes: Uint8Array, offset: number): number {
   return (

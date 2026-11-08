@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { ArcballControls } from "three/examples/jsm/controls/ArcballControls.js";
 import { CadModelLoader, disposeCadObject } from "./cadModelResources";
 
-import { decodeDepthPng, type DepthImage } from "./depthPng";
+import { decodeDepthImage } from "./depthDecoder";
+import { calculateDepthStatistics, type DepthImage } from "./depthImage";
+import { createPointCloudGeometry } from "./pointCloudGeometry";
 import type { Camera, Pose, PoseDisplayInstance } from "./types";
 import {
   NavigationCube,
@@ -42,17 +44,6 @@ type PointCloudViewerProps = {
   onOpen: () => void;
 };
 
-type PointCloudGeometry = {
-  geometry: THREE.BufferGeometry;
-  pointCount: number;
-};
-
-type DepthStatistics = {
-  minValue: number;
-  medianValue: number;
-  maxValue: number;
-};
-
 // NavigationCubeの面順序はThree.js座標の +X, -X, +Y, -Y, +Z, -Z。
 // 点群では OpenCV カメラ座標 (X, Y, Z) を (X, -Y, -Z) に変換しているため、
 // YとZの符号を入れ替えてカメラ座標系の軸名を表示する。
@@ -64,118 +55,6 @@ const CAMERA_COORDINATE_FACE_LABELS = [
   "−Z",
   "+Z",
 ] as const;
-
-function createPointCloudGeometry(
-  depthImage: DepthImage,
-  camera: Camera,
-  depthScaleMm: number,
-  stride: number,
-): PointCloudGeometry {
-  const { width, height, values } = depthImage;
-  const { fx, fy, cx, cy } = camera.intrinsics;
-  let pointCount = 0;
-  let minDepth = Number.POSITIVE_INFINITY;
-  let maxDepth = Number.NEGATIVE_INFINITY;
-
-  // まず有効な点の数と、色付けに使う深度範囲を数える。
-  for (let y = 0; y < height; y += stride) {
-    for (let x = 0; x < width; x += stride) {
-      const depthValue = values[y * width + x];
-      if (depthValue === 0) {
-        continue;
-      }
-      const depthMm = depthValue * depthScaleMm;
-      minDepth = Math.min(minDepth, depthMm);
-      maxDepth = Math.max(maxDepth, depthMm);
-      pointCount += 1;
-    }
-  }
-
-  const positions = new Float32Array(pointCount * 3);
-  const colors = new Float32Array(pointCount * 3);
-  const depthRange = Math.max(maxDepth - minDepth, Number.EPSILON);
-  let pointIndex = 0;
-
-  for (let y = 0; y < height; y += stride) {
-    for (let x = 0; x < width; x += stride) {
-      const depthValue = values[y * width + x];
-      if (depthValue === 0) {
-        continue;
-      }
-
-      const depthMm = depthValue * depthScaleMm;
-      const cameraX = ((x - cx) * depthMm) / fx;
-      const cameraY = ((y - cy) * depthMm) / fy;
-
-      // OpenCV座標系（Y下向き、Z前向き）をThree.js座標系へ変換する。
-      positions[pointIndex * 3] = cameraX;
-      positions[pointIndex * 3 + 1] = -cameraY;
-      positions[pointIndex * 3 + 2] = -depthMm;
-
-      // 手前を暖色、奥を寒色にして、形状と奥行きを読み取りやすくする。
-      const normalizedDepth = (depthMm - minDepth) / depthRange;
-      colors[pointIndex * 3] = 0.2 + normalizedDepth * 0.8;
-      colors[pointIndex * 3 + 1] = 0.85 - normalizedDepth * 0.55;
-      colors[pointIndex * 3 + 2] = 1 - normalizedDepth * 0.65;
-      pointIndex += 1;
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geometry.computeBoundingBox();
-
-  return { geometry, pointCount };
-}
-
-// 深度値ゼロを除く画像全体の統計値を求める。
-// Uint16の取り得る値ごとに個数を数えることで、全画素を並べ替えずに中央値を求める。
-function calculateDepthStatistics(
-  depthImage: DepthImage,
-): DepthStatistics | null {
-  const valueCounts = new Uint32Array(65_536);
-  let validCount = 0;
-  let minValue = Number.POSITIVE_INFINITY;
-  let maxValue = Number.NEGATIVE_INFINITY;
-
-  depthImage.values.forEach((value) => {
-    if (value === 0) {
-      return;
-    }
-    valueCounts[value] += 1;
-    validCount += 1;
-    minValue = Math.min(minValue, value);
-    maxValue = Math.max(maxValue, value);
-  });
-
-  if (validCount === 0) {
-    return null;
-  }
-
-  const lowerMedianIndex = Math.floor((validCount - 1) / 2);
-  const upperMedianIndex = Math.floor(validCount / 2);
-  let cumulativeCount = 0;
-  let lowerMedianValue = 0;
-  let upperMedianValue = 0;
-
-  for (let value = 1; value < valueCounts.length; value += 1) {
-    cumulativeCount += valueCounts[value];
-    if (cumulativeCount > lowerMedianIndex && lowerMedianValue === 0) {
-      lowerMedianValue = value;
-    }
-    if (cumulativeCount > upperMedianIndex) {
-      upperMedianValue = value;
-      break;
-    }
-  }
-
-  return {
-    minValue,
-    medianValue: (lowerMedianValue + upperMedianValue) / 2,
-    maxValue,
-  };
-}
 
 function disposeObject(object: THREE.Object3D) {
   disposeCadObject(object);
@@ -339,14 +218,18 @@ function PointCloudViewer({
         }
         // 読み込み中に別の画像へ移動した場合は展開も行わない。
         if (!isActive) return;
-        const image = decodeDepthPng(new Uint8Array(buffer));
+        const image = await decodeDepthImage(
+          new Uint8Array(buffer),
+          controller.signal,
+        );
+        if (!isActive) return;
         setLoadedDepth({ source, image });
       } catch (error) {
         if (isActive) {
           setErrorMessage(
             error instanceof Error
-              ? `Failed to load depth PNG: ${error.message}`
-              : "Failed to load depth PNG.",
+              ? `Failed to load depth image: ${error.message}`
+              : "Failed to load depth image.",
           );
         }
       } finally {
@@ -840,16 +723,18 @@ function PointCloudViewer({
   const statusMessage = !depthFile
     ? "No image selected."
     : isLoading
-      ? "Loading depth PNG…"
+      ? "Loading depth image…"
       : (errorMessage ??
         sizeError ??
         (!camera
           ? "Loading camera intrinsics…"
           : !depthImage
-            ? "Select a depth PNG."
+            ? "Select a depth PNG or TIFF."
             : !imageSize
               ? "Waiting for the RGB image."
-              : null));
+              : !depthStatistics
+                ? "The depth image contains no finite, positive depth values."
+                : null));
 
   return (
     <section className="viewer-panel">
@@ -871,7 +756,7 @@ function PointCloudViewer({
             {depthStatistics && (
               <span
                 className="image-info"
-                title="Statistics for all non-zero depth values before downsampling"
+                title="Statistics for all finite, positive depth values before downsampling"
               >
                 Depth (mm): min{" "}
                 {formatDepthMm(depthStatistics.minValue, depthScaleMm)} · med{" "}
@@ -912,7 +797,8 @@ function PointCloudViewer({
                 disabled={!depthFile}
                 type="number"
                 min="0.000001"
-                step="0.0001"
+                step="any"
+                title="Millimeters per stored value: 1 for mm, 1000 for m, 0.1 for 0.1 mm units"
                 value={depthScaleMm}
                 onChange={(event) => {
                   const nextValue = Number(event.target.value);

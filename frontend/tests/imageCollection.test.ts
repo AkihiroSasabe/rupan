@@ -141,6 +141,23 @@ test("全削除後は空になり、同時追加や空一覧からの再追加�
   });
 });
 
+test("PNGとTIFFを混在して追加でき、大文字の拡張子や空のMIME型も許容する", () => {
+  const pairs = pairImageFiles(
+    [file("1.png"), file("2.png"), file("3.png")],
+    [file("3.TIFF"), file("1.png"), file("2.tif")],
+    [],
+    createId,
+  );
+  assert.deepEqual(
+    pairs.map((pair) => pair.depth.name),
+    ["1.png", "2.tif", "3.TIFF"],
+  );
+  const pngEditor = createImageEditor("png", null, 0.1);
+  const tiffEditor = createImageEditor("tiff", null, 1000);
+  assert.equal(pauseImageEditor(pngEditor).depthScaleMm, 0.1);
+  assert.equal(pauseImageEditor(tiffEditor).depthScaleMm, 1000);
+});
+
 test("枚数不一致・同名候補・非対応形式では部分的にも追加しない", () => {
   for (const [rgb, depth] of [
     [[], []],

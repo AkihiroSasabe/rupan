@@ -7,7 +7,13 @@ import {
 
 type Props = {
   images: ImagePair[];
-  onApply: (rgb: File[], depth: File[], removedIds: string[]) => void;
+  depthScaleMm: number;
+  onApply: (
+    rgb: File[],
+    depth: File[],
+    removedIds: string[],
+    depthScaleMm: number,
+  ) => void;
   onClose: () => void;
 };
 
@@ -21,12 +27,20 @@ type PairRow = {
 
 const PAGE_SIZE = 50;
 
-export default function ImageImportDialog({ images, onApply, onClose }: Props) {
+export default function ImageImportDialog({
+  images,
+  depthScaleMm,
+  onApply,
+  onClose,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [rgb, setRgb] = useState<File[]>([]);
   const [depth, setDepth] = useState<File[]>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [page, setPage] = useState(0);
+  const [importScale, setImportScale] = useState(String(depthScaleMm));
+  const scale = Number(importScale);
+  const validScale = Number.isFinite(scale) && scale > 0;
   const sortedRgb = useMemo(() => sortImageFiles(rgb), [rgb]);
   const sortedDepth = useMemo(() => sortImageFiles(depth), [depth]);
   const retainedImages = useMemo(() => {
@@ -117,7 +131,7 @@ export default function ImageImportDialog({ images, onApply, onClose }: Props) {
           <input
             type="file"
             multiple
-            accept="image/png,.png"
+            accept="image/png,image/tiff,.png,.tif,.tiff"
             aria-label="Select depth maps"
             onChange={(event) => {
               setDepth(Array.from(event.target.files ?? []));
@@ -129,9 +143,31 @@ export default function ImageImportDialog({ images, onApply, onClose }: Props) {
         <span>{depth.length} selected</span>
       </div>
       <p className="image-import-hint">
-        Depth maps: aligned 16-bit grayscale, non-interlaced PNG. Example order:
-        1.png, 10.png, 2.png.
+        Depth maps must be aligned to RGB and contain camera Z depth: 16-bit
+        grayscale, non-interlaced PNG or single-page, single-channel float32
+        TIFF. TIFF supports uncompressed, LZW and Deflate data in top-left
+        orientation. Example filename order: 1.png, 10.png, 2.png.
       </p>
+      <label className="image-import-scale">
+        Depth scale (mm/value)
+        <input
+          type="number"
+          min="0.000001"
+          step="any"
+          value={importScale}
+          onChange={(event) => setImportScale(event.target.value)}
+        />
+      </label>
+      <p className="image-import-hint">
+        Applies to all newly added pairs: 1 for values in mm, 1000 for values in
+        m, or 0.1 for 0.1 mm units. File format does not determine units. Adjust
+        each image later using Point Cloud mm/value.
+      </p>
+      {hasSelection && !validScale && (
+        <p role="alert" className="image-import-error">
+          mm/value must be a positive number.
+        </p>
+      )}
       <div className="image-pair-preview">
         <table aria-label="Image pairs">
           <thead>
@@ -217,9 +253,11 @@ export default function ImageImportDialog({ images, onApply, onClose }: Props) {
         <button
           type="button"
           disabled={
-            Boolean(error) || (!hasSelection && removedIds.length === 0)
+            Boolean(error) ||
+            (hasSelection && !validScale) ||
+            (!hasSelection && removedIds.length === 0)
           }
-          onClick={() => onApply(rgb, depth, removedIds)}
+          onClick={() => onApply(rgb, depth, removedIds, scale)}
         >
           Apply
         </button>

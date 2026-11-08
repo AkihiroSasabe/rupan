@@ -7,7 +7,7 @@ import {
   analyzeDepthResiduals,
   type DepthResidualStatistics,
 } from "./depthTranslationRefinement";
-import type { DepthImage } from "./depthPng";
+import type { DepthImage } from "./depthImage";
 import type { Camera, Pose } from "./types";
 
 export type DepthSource = { image: DepthImage; scaleMmPerValue: number };
