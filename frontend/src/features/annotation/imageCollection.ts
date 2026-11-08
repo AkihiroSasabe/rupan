@@ -2,7 +2,7 @@ import {
   createAnnotationInstance,
   type AnnotationState,
 } from "./annotationState.ts";
-import type { Camera } from "./types.ts";
+import type { CameraCalibration } from "./cameraCalibration.ts";
 
 export type ImageFileSource = { name: string } & (
   { file: File; url?: never } | { url: string; file?: never }
@@ -16,7 +16,7 @@ export type ImagePair = {
 
 export type ImageEditorState = {
   annotation: AnnotationState;
-  camera: Camera | null;
+  cameraCalibration: CameraCalibration;
   depthScaleMm: number;
   activeInstanceId: string | null;
   previousActiveInstanceId: string | null;
@@ -134,7 +134,7 @@ export function updateImageCollection(
 
 export function createImageEditor(
   instanceId: string,
-  camera: Camera | null,
+  cameraCalibration: CameraCalibration,
   depthScaleMm: number,
   cadModelUrl?: string,
   cadFileName?: string,
@@ -146,7 +146,7 @@ export function createImageEditor(
       ],
       cadPoints: [],
     },
-    camera,
+    cameraCalibration,
     depthScaleMm,
     activeInstanceId: instanceId,
     previousActiveInstanceId: instanceId,

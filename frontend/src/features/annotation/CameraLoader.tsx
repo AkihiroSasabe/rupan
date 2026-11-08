@@ -1,20 +1,20 @@
 import { useEffect, useRef, type ChangeEvent } from "react";
 import { cameraFromJson, type Camera } from "./types";
+import {
+  cameraFromCalibration,
+  createCameraCalibration,
+  type CameraCalibration,
+} from "./cameraCalibration";
 
 type CameraLoaderProps = {
-  camera: Camera | null;
-  onCameraChange: (camera: Camera) => void;
-  disabled?: boolean;
+  calibration: CameraCalibration;
+  onCameraChange: (calibration: CameraCalibration) => void;
 };
 
 type IntrinsicKey = keyof Camera["intrinsics"];
 type DistortionKey = keyof Camera["distortion"];
 
-function CameraLoader({
-  camera,
-  onCameraChange,
-  disabled = false,
-}: CameraLoaderProps) {
+function CameraLoader({ calibration, onCameraChange }: CameraLoaderProps) {
   const mountedRef = useRef(false);
   const loadIdRef = useRef(0);
   useEffect(() => {
@@ -34,13 +34,15 @@ function CameraLoader({
     try {
       const text = await file.text();
 
-      // TypeScriptによるruntime validationは、まだしていないことに注意。
       const data = JSON.parse(text);
-      const loadedCamera = cameraFromJson(data);
+      const loadedCalibration = createCameraCalibration(cameraFromJson(data));
+      if (!cameraFromCalibration(loadedCalibration, null)) {
+        throw new Error("Invalid camera calibration.");
+      }
 
       // 画像切り替え前や、古いファイル選択の結果を反映しない。
       if (mountedRef.current && loadIdRef.current === loadId)
-        onCameraChange(loadedCamera);
+        onCameraChange(loadedCalibration);
     } catch (error) {
       console.error("Failed to load camera calibration:", error);
     }
@@ -50,21 +52,15 @@ function CameraLoader({
     key: IntrinsicKey,
     event: ChangeEvent<HTMLInputElement>,
   ) {
-    if (!camera) {
-      return;
-    }
-
-    const value = event.currentTarget.valueAsNumber;
-    // 空欄や数値として未完成の入力中は、現在のカメラ設定を変更しない。
-    if (!Number.isFinite(value)) {
-      return;
-    }
-
+    // ファイルの読み込み中に手動編集した場合は、遅れて届く結果を反映しない。
+    loadIdRef.current++;
     onCameraChange({
-      ...camera,
+      ...calibration,
+      // 手動設定では、サンプルやJSONのサイズを流用せず実画像から取得する。
+      imageSize: null,
       intrinsics: {
-        ...camera.intrinsics,
-        [key]: value,
+        ...calibration.intrinsics,
+        [key]: event.currentTarget.value,
       },
     });
   }
@@ -73,20 +69,13 @@ function CameraLoader({
     key: DistortionKey,
     event: ChangeEvent<HTMLInputElement>,
   ) {
-    if (!camera) {
-      return;
-    }
-
-    const value = event.currentTarget.valueAsNumber;
-    if (!Number.isFinite(value)) {
-      return;
-    }
-
+    loadIdRef.current++;
     onCameraChange({
-      ...camera,
+      ...calibration,
+      imageSize: null,
       distortion: {
-        ...camera.distortion,
-        [key]: value,
+        ...calibration.distortion,
+        [key]: event.currentTarget.value,
       },
     });
   }
@@ -95,101 +84,98 @@ function CameraLoader({
     <div className="camera-loader">
       {/* <label> は、フォームの入力欄に説明や操作用の見出しを結び付ける要素。
       中に <input> を含めると、ラベル部分をクリックしたときにも入力欄が操作される */}
-      <label className="file-button" aria-disabled={disabled}>
+      <label className="file-button">
         Open Camera
         <input
           type="file"
           accept=".json,application/json"
           onChange={handleFileChange}
-          disabled={disabled}
         />
       </label>
 
-      {camera && (
-        <div className="camera-parameter-fields">
-          <label>
-            fx
-            <input
-              type="number"
-              step="any"
-              value={camera.intrinsics.fx}
-              onChange={(event) => handleIntrinsicChange("fx", event)}
-            />
-          </label>
-          <label>
-            fy
-            <input
-              type="number"
-              step="any"
-              value={camera.intrinsics.fy}
-              onChange={(event) => handleIntrinsicChange("fy", event)}
-            />
-          </label>
-          <label>
-            cx
-            <input
-              type="number"
-              step="any"
-              value={camera.intrinsics.cx}
-              onChange={(event) => handleIntrinsicChange("cx", event)}
-            />
-          </label>
-          <label>
-            cy
-            <input
-              type="number"
-              step="any"
-              value={camera.intrinsics.cy}
-              onChange={(event) => handleIntrinsicChange("cy", event)}
-            />
-          </label>
-          <label>
-            k1
-            <input
-              type="number"
-              step="any"
-              value={camera.distortion.k1}
-              onChange={(event) => handleDistortionChange("k1", event)}
-            />
-          </label>
-          <label>
-            k2
-            <input
-              type="number"
-              step="any"
-              value={camera.distortion.k2}
-              onChange={(event) => handleDistortionChange("k2", event)}
-            />
-          </label>
-          <label>
-            k3
-            <input
-              type="number"
-              step="any"
-              value={camera.distortion.k3}
-              onChange={(event) => handleDistortionChange("k3", event)}
-            />
-          </label>
-          <label>
-            p1
-            <input
-              type="number"
-              step="any"
-              value={camera.distortion.p1}
-              onChange={(event) => handleDistortionChange("p1", event)}
-            />
-          </label>
-          <label>
-            p2
-            <input
-              type="number"
-              step="any"
-              value={camera.distortion.p2}
-              onChange={(event) => handleDistortionChange("p2", event)}
-            />
-          </label>
-        </div>
-      )}
+      <div className="camera-parameter-fields">
+        <label>
+          fx
+          <input
+            type="number"
+            step="any"
+            value={calibration.intrinsics.fx}
+            onChange={(event) => handleIntrinsicChange("fx", event)}
+          />
+        </label>
+        <label>
+          fy
+          <input
+            type="number"
+            step="any"
+            value={calibration.intrinsics.fy}
+            onChange={(event) => handleIntrinsicChange("fy", event)}
+          />
+        </label>
+        <label>
+          cx
+          <input
+            type="number"
+            step="any"
+            value={calibration.intrinsics.cx}
+            onChange={(event) => handleIntrinsicChange("cx", event)}
+          />
+        </label>
+        <label>
+          cy
+          <input
+            type="number"
+            step="any"
+            value={calibration.intrinsics.cy}
+            onChange={(event) => handleIntrinsicChange("cy", event)}
+          />
+        </label>
+        <label>
+          k1
+          <input
+            type="number"
+            step="any"
+            value={calibration.distortion.k1}
+            onChange={(event) => handleDistortionChange("k1", event)}
+          />
+        </label>
+        <label>
+          k2
+          <input
+            type="number"
+            step="any"
+            value={calibration.distortion.k2}
+            onChange={(event) => handleDistortionChange("k2", event)}
+          />
+        </label>
+        <label>
+          k3
+          <input
+            type="number"
+            step="any"
+            value={calibration.distortion.k3}
+            onChange={(event) => handleDistortionChange("k3", event)}
+          />
+        </label>
+        <label>
+          p1
+          <input
+            type="number"
+            step="any"
+            value={calibration.distortion.p1}
+            onChange={(event) => handleDistortionChange("p1", event)}
+          />
+        </label>
+        <label>
+          p2
+          <input
+            type="number"
+            step="any"
+            value={calibration.distortion.p2}
+            onChange={(event) => handleDistortionChange("p2", event)}
+          />
+        </label>
+      </div>
     </div>
   );
 }

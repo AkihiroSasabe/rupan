@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Pose } from "../src/features/annotation/types.ts";
+import { createCameraCalibration } from "../src/features/annotation/cameraCalibration.ts";
 import {
   compareFilenames,
   createImageEditor,
@@ -152,8 +153,8 @@ test("PNGとTIFFを混在して追加でき、大文字の拡張子や空のMIME
     pairs.map((pair) => pair.depth.name),
     ["1.png", "2.tif", "3.TIFF"],
   );
-  const pngEditor = createImageEditor("png", null, 0.1);
-  const tiffEditor = createImageEditor("tiff", null, 1000);
+  const pngEditor = createImageEditor("png", createCameraCalibration(), 0.1);
+  const tiffEditor = createImageEditor("tiff", createCameraCalibration(), 1000);
   assert.equal(pauseImageEditor(pngEditor).depthScaleMm, 0.1);
   assert.equal(pauseImageEditor(tiffEditor).depthScaleMm, 1000);
 });
@@ -229,7 +230,7 @@ test("大量の対応確認でも元ファイルの内容を読み出さず、Fi
 test("画像の退避では対応点・姿勢・Undo/Redo・設定を保持し、実行中の計算だけを中断する", () => {
   const editor = createImageEditor(
     "instance-a",
-    null,
+    createCameraCalibration(),
     0.2,
     "/shared.glb",
     "shared.glb",
@@ -263,6 +264,7 @@ test("画像の退避では対応点・姿勢・Undo/Redo・設定を保持し�
   instance.isSolving = true;
   instance.isDepthRefining = true;
   const saved = pauseImageEditor(editor);
+  assert.equal(saved.cameraCalibration, editor.cameraCalibration);
   assert.equal(instance.isSolving, true);
   assert.equal(saved.annotation.instances[0].isSolving, false);
   assert.equal(saved.annotation.instances[0].isDepthRefining, false);
@@ -278,11 +280,12 @@ test("画像の退避では対応点・姿勢・Undo/Redo・設定を保持し�
   assert.equal(saved.activeInstanceId, "instance-a");
   const second = createImageEditor(
     "instance-b",
-    saved.camera,
+    saved.cameraCalibration,
     saved.depthScaleMm,
     instance.cadModelUrl,
     instance.cadFileName,
   );
+  assert.equal(second.cameraCalibration, saved.cameraCalibration);
   assert.equal(
     second.annotation.instances[0].cadModelUrl,
     instance.cadModelUrl,

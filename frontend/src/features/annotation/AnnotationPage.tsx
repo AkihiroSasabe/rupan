@@ -32,6 +32,11 @@ import CadViewer from "./CadViewer";
 import PointCloudViewer from "./PointCloudViewer";
 import CorrespondenceList from "./CorrespondenceList";
 import CameraLoader from "./CameraLoader";
+import {
+  cameraFromCalibration,
+  createCameraCalibration,
+  type CameraCalibration,
+} from "./cameraCalibration";
 import EstimatedPosePanel from "./EstimatedPosePanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
@@ -69,7 +74,6 @@ import type {
   Point2,
   Point3,
   LinkedCorrespondence,
-  Camera,
   Pose,
   PoseDisplayInstance,
 } from "./types";
@@ -198,7 +202,14 @@ function AnnotationPage() {
     null,
   );
   const [depthSource, setDepthSource] = useState<DepthSource | null>(null);
-  const [camera, setCamera] = useState<Camera | null>(null);
+  const [cameraCalibration, setCameraCalibration] = useState(
+    createCameraCalibration,
+  );
+  const initialCameraCalibrationRef = useRef(cameraCalibration);
+  const camera = useMemo(
+    () => cameraFromCalibration(cameraCalibration, imageSize),
+    [cameraCalibration, imageSize],
+  );
 
   instancesRef.current = instances;
 
@@ -345,19 +356,29 @@ function AnnotationPage() {
             `Failed to load camera calibration: ${response.status}`,
           );
         }
-        const loadedCamera = cameraFromJson(await response.json());
+        const loadedCalibration = createCameraCalibration(
+          cameraFromJson(await response.json()),
+        );
         if (isEffectActive) {
           // 初期カメラの読み込み中に画像を切り替えても、切り替え先を上書きしない。
           if (activeImageIdRef.current === SAMPLE_IMAGE_PAIR.id) {
-            setCamera((current) => current ?? loadedCamera);
+            // 手動入力を始めていたら、入力途中でも初期値で上書きしない。
+            setCameraCalibration((current) =>
+              current === initialCameraCalibrationRef.current
+                ? loadedCalibration
+                : current,
+            );
           } else {
             const sampleEditor = savedEditorsRef.current.get(
               SAMPLE_IMAGE_PAIR.id,
             );
-            if (sampleEditor && !sampleEditor.camera) {
+            if (
+              sampleEditor?.cameraCalibration ===
+              initialCameraCalibrationRef.current
+            ) {
               savedEditorsRef.current.set(SAMPLE_IMAGE_PAIR.id, {
                 ...sampleEditor,
-                camera: loadedCamera,
+                cameraCalibration: loadedCalibration,
               });
             }
           }
@@ -506,13 +527,12 @@ function AnnotationPage() {
     }
   }
 
-  function handleCameraChange(newCamera: Camera) {
-    if (!activeImageId) return;
+  function handleCameraChange(newCalibration: CameraCalibration) {
     instancesRef.current.forEach((instance) => nextPnpRunId(instance.id));
     setInstances((current) =>
       current.map((instance) => ({ ...instance, isSolving: false })),
     );
-    setCamera(newCamera);
+    setCameraCalibration(newCalibration);
     clearAllDepthRefinements();
   }
 
@@ -856,7 +876,8 @@ function AnnotationPage() {
     if (id) savedEditorsRef.current.delete(id);
     activeImageIdRef.current = id;
     setActiveImageId(id);
-    setCamera(editor?.camera ?? null);
+    // 最後の画像を削除しても、カメラ設定と入力途中の値は残す。
+    if (editor) setCameraCalibration(editor.cameraCalibration);
     setDepthScaleMm(editor?.depthScaleMm ?? 0.1);
     setActiveInstanceId(editor?.activeInstanceId ?? null);
     previousActiveInstanceIdRef.current =
@@ -889,7 +910,7 @@ function AnnotationPage() {
     }));
     if (activeImageId) {
       savedEditorsRef.current.set(activeImageId, {
-        camera,
+        cameraCalibration,
         depthScaleMm,
         activeInstanceId,
         previousActiveInstanceId: previousActiveInstanceIdRef.current,
@@ -927,7 +948,7 @@ function AnnotationPage() {
     for (const image of added) {
       const initial = createImageEditor(
         `instance-${nextInstanceIdRef.current++}`,
-        camera,
+        cameraCalibration,
         importedDepthScaleMm,
         displayedCadModel?.url,
         displayedCadModel?.name,
@@ -1098,8 +1119,7 @@ function AnnotationPage() {
       <div className="annotation-toolbar">
         <CameraLoader
           key={activeImageId ?? "no-image"}
-          disabled={!activeImage}
-          camera={camera}
+          calibration={cameraCalibration}
           onCameraChange={handleCameraChange}
         />
       </div>
