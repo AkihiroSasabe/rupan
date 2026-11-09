@@ -56,14 +56,15 @@ export function imageImportError(
   depth: readonly File[],
   existing: readonly ImagePair[],
 ): string | null {
-  if (!rgb.length || !depth.length) return "Select RGB images and depth maps.";
+  if (!rgb.length || !depth.length)
+    return "Select RGB images and depth maps or point clouds.";
   if (rgb.length !== depth.length)
-    return "Select the same number of RGB images and depth maps.";
+    return "Select the same number of RGB images and depth maps or point clouds.";
   if (rgb.some((file) => !/\.(png|jpe?g|webp|bmp)$/i.test(file.name))) {
     return "RGB images must be PNG, JPEG, WebP, or BMP files.";
   }
-  if (depth.some((file) => !/\.(png|tiff?)$/i.test(file.name)))
-    return "Depth maps must be PNG or TIFF files.";
+  if (depth.some((file) => !/\.(png|tiff?|ply|pcd)$/i.test(file.name)))
+    return "Select PNG/TIFF depth maps or PLY/PCD point clouds.";
   if (
     [rgb, depth].some(
       (files) => new Set(files.map((file) => file.name)).size !== files.length,

@@ -107,8 +107,9 @@ export default function ImageImportDialog({
     >
       <h2 id="image-import-title">Manage images</h2>
       <p>
-        Select equal numbers of RGB images and depth maps. Each group is sorted
-        in lexicographic filename order, then paired by position.
+        Select equal numbers of RGB images and depth maps or point clouds. Each
+        group is sorted in lexicographic filename order, then paired by
+        position.
       </p>
       <div className="image-import-inputs">
         <label className="file-button">
@@ -127,12 +128,12 @@ export default function ImageImportDialog({
         </label>
         <span>{rgb.length} selected</span>
         <label className="file-button">
-          Select depth maps
+          Select depth maps / point clouds
           <input
             type="file"
             multiple
-            accept="image/png,image/tiff,.png,.tif,.tiff"
-            aria-label="Select depth maps"
+            accept="image/png,image/tiff,.png,.tif,.tiff,.ply,.pcd"
+            aria-label="Select depth maps / point clouds"
             onChange={(event) => {
               setDepth(Array.from(event.target.files ?? []));
               event.target.value = "";
@@ -146,10 +147,12 @@ export default function ImageImportDialog({
         Depth maps must be aligned to RGB and contain camera Z depth: 16-bit
         grayscale, non-interlaced PNG or single-page, single-channel float32
         TIFF. TIFF supports uncompressed, LZW and Deflate data in top-left
-        orientation. Example filename order: 1.png, 10.png, 2.png.
+        orientation. PLY/PCD point clouds must use RGB camera coordinates (X
+        right, Y down, Z forward). Point cloud depth is projected without
+        interpolation. Example filename order: 1.png, 10.png, 2.png.
       </p>
       <label className="image-import-scale">
-        Depth scale (mm/value)
+        Depth / point cloud scale (mm/value)
         <input
           type="number"
           min="0.000001"
@@ -160,8 +163,9 @@ export default function ImageImportDialog({
       </label>
       <p className="image-import-hint">
         Applies to all newly added pairs: 1 for values in mm, 1000 for values in
-        m, or 0.1 for 0.1 mm units. File format does not determine units. Adjust
-        each image later using Point Cloud mm/value.
+        m, or 0.1 for 0.1 mm units. For point clouds, scales all XYZ
+        coordinates. File format does not determine units. Adjust each image
+        later using Point Cloud mm/value.
       </p>
       {hasSelection && !validScale && (
         <p role="alert" className="image-import-error">
@@ -173,7 +177,7 @@ export default function ImageImportDialog({
           <thead>
             <tr>
               <th scope="col">RGB image</th>
-              <th scope="col">Depth map</th>
+              <th scope="col">Depth map / point cloud</th>
               <th scope="col" className="image-pair-actions">
                 Actions
               </th>

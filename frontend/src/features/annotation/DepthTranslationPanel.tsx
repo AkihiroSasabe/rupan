@@ -31,12 +31,20 @@ function DepthTranslationPanel({
             <span>Depth median signed error</span>
             <strong>{statistics.medianErrorMm.toFixed(3)} mm</strong>
           </p>
+          <p title="Pixels in the CAD mask with measured depth. Missing point cloud pixels are never interpolated.">
+            <span>Valid depth in CAD mask</span>
+            <strong>
+              {statistics.validDepthPixelCount.toLocaleString()} /{" "}
+              {statistics.maskPixelCount.toLocaleString()} (
+              {(statistics.validDepthRatio * 100).toFixed(1)}%)
+            </strong>
+          </p>
         </div>
       ) : (
         <p className="empty-result">
           {hasDepthSource
             ? "Camera calibration is required."
-            : "Load a depth image to evaluate the current pose."}
+            : "Load a depth image or point cloud to evaluate the current pose."}
         </p>
       )}
     </div>
