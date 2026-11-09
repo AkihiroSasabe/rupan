@@ -338,7 +338,7 @@ function ImageViewer({
     <section className="viewer-panel">
       <div className="viewer-header">
         <ViewerFileHeader
-          title="Image Viewer"
+          title="Image"
           fileName={null}
           openLabel="Open images"
           onOpen={onOpen}
