@@ -64,7 +64,11 @@ function CadOverlay({
     renderCamera.position.set(0, 0, 0);
     renderCamera.updateMatrixWorld(true);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      premultipliedAlpha: false,
+    });
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(window.devicePixelRatio);
     container.appendChild(renderer.domElement);
@@ -198,7 +202,11 @@ function CadOverlay({
                 current?.isActive || showAllPosesRef.current
                   ? opacityRef.current
                   : Math.min(opacityRef.current, 0.24);
-              cloned.depthWrite = false;
+              // 最も手前の面だけを書き込み、その結果を画像と合成する。
+              cloned.blending = THREE.NoBlending;
+              cloned.depthTest = true;
+              cloned.depthWrite = true;
+              cloned.forceSinglePass = true;
               return cloned;
             });
             object.material = Array.isArray(object.material)
