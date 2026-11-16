@@ -34,15 +34,15 @@ test("CAD登録はファイルを展開せず、対応形式と再選択の重�
   assert.match(cadImportError([file("part.obj")], [])!, /GLB/);
   assert.match(
     cadImportError([file("part.glb")], [model("cad-1", source)])!,
-    /already/,
+    /unique/,
   );
   assert.match(
     cadImportError([file("part.glb"), file("part.glb")], [])!,
-    /already/,
+    /unique/,
   );
-  assert.equal(
-    cadImportError([file("part.glb", 200)], [model("cad-1", source)]),
-    null,
+  assert.match(
+    cadImportError([file("part.glb", 200)], [model("cad-1", source)])!,
+    /unique/,
   );
 });
 

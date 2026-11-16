@@ -72,6 +72,12 @@ export function imageImportError(
   ) {
     return "Filenames must be unique within each selected group.";
   }
+  if (
+    rgb.some((file) => existing.some((pair) => pair.rgb.name === file.name)) ||
+    depth.some((file) => existing.some((pair) => pair.depth.name === file.name))
+  ) {
+    return "Filenames must be unique among existing images and among existing depth maps or point clouds.";
+  }
   const usedRgb = new Set(
     existing.flatMap((pair) =>
       pair.rgb.file ? [fileIdentity(pair.rgb.file)] : [],

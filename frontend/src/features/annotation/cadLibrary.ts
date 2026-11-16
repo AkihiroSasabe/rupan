@@ -49,6 +49,12 @@ export function cadImportError(
 ): string | null {
   if (files.some((file) => !cadFormat(file.name)))
     return "CAD models must be GLB, STL, or PLY files.";
+  const names = files.map((file) => file.name);
+  if (
+    new Set(names).size !== names.length ||
+    names.some((name) => models.some((model) => model.name === name))
+  )
+    return "CAD filenames must be unique among registered models.";
   const identities = files.map(fileIdentity);
   const existing = new Set(
     models.flatMap((model) => (model.file ? [fileIdentity(model.file)] : [])),

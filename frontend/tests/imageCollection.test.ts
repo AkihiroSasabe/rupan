@@ -184,7 +184,7 @@ test("枚数不一致・同名候補・非対応形式では部分的にも追�
   }
 });
 
-test("同一ファイルの再追加を防ぎ、別ファイルやRGBと深度の同名は許容する", () => {
+test("登録済みと同名のファイルを拒否し、RGBと深度の同名は許容する", () => {
   const existing = pairImageFiles(
     [file("1.png")],
     [file("1.png")],
@@ -193,15 +193,15 @@ test("同一ファイルの再追加を防ぎ、別ファイルやRGBと深度�
   );
   assert.match(
     imageImportError([file("1.png")], [file("2.png")], existing)!,
-    /already been added/,
+    /unique/,
   );
   assert.match(
     imageImportError([file("2.png")], [file("1.png")], existing)!,
-    /already been added/,
+    /unique/,
   );
-  assert.equal(
-    imageImportError([file("1.png", 200)], [file("1.png", 200)], existing),
-    null,
+  assert.match(
+    imageImportError([file("1.png", 200)], [file("1.png", 200)], existing)!,
+    /unique/,
   );
 });
 

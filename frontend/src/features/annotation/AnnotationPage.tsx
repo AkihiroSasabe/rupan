@@ -41,6 +41,7 @@ import EstimatedPosePanel from "./EstimatedPosePanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
+import { buildAnnotationExport } from "./annotationExport";
 import type { DepthImage } from "./depthImage";
 import {
   analyzeDepthResiduals,
@@ -128,6 +129,8 @@ function AnnotationPage() {
   const nextImageIdRef = useRef(1);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCadLibraryOpen, setIsCadLibraryOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [cadModels, setCadModels] = useState<CadModel[]>([DEFAULT_CAD_MODEL]);
   const nextCadModelIdRef = useRef(1);
   const [depthScaleMm, setDepthScaleMm] = useState(0.1);
@@ -1023,6 +1026,45 @@ function AnnotationPage() {
     clearTransientSelection();
   }
 
+  async function exportAnnotations() {
+    if (isExporting) return;
+    const now = new Date();
+    const twoDigits = (value: number) => String(value).padStart(2, "0");
+    const timestamp = `${twoDigits(now.getFullYear() % 100)}${twoDigits(now.getMonth() + 1)}${twoDigits(now.getDate())}_${twoDigits(now.getHours())}${twoDigits(now.getMinutes())}${twoDigits(now.getSeconds())}`;
+    setExportError(null);
+    setIsExporting(true);
+    try {
+      const settings = new Map(savedEditorsRef.current);
+      if (activeImageId)
+        settings.set(activeImageId, {
+          cameraCalibration,
+          depthScaleMm,
+          activeInstanceId,
+          previousActiveInstanceId: previousActiveInstanceIdRef.current,
+          showAllPoses,
+          nextInstanceNumber: nextInstanceNumberRef.current,
+        });
+      const data = await buildAnnotationExport(
+        images,
+        cadModels,
+        globalAnnotation,
+        settings,
+      );
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${timestamp}_annotations.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsExporting(false);
+    }
+  }
+
   const poseInstances = useMemo<PoseDisplayInstance[]>(() => {
     return instances.flatMap((instance) => {
       const pose = displayedPoseOf(instance);
@@ -1048,6 +1090,11 @@ function AnnotationPage() {
 
   return (
     <main className="annotation-page">
+      {isExporting && (
+        <div className="export-overlay" role="status">
+          Exporting annotations…
+        </div>
+      )}
       {isCadLibraryOpen && (
         <CadLibraryDialog
           models={cadModels}
@@ -1117,6 +1164,19 @@ function AnnotationPage() {
       </div>
 
       <div className="annotation-toolbar">
+        <button
+          type="button"
+          className="file-button"
+          disabled={isExporting}
+          onClick={exportAnnotations}
+        >
+          Export annotations (JSON)
+        </button>
+        {exportError && (
+          <p className="export-error" role="alert">
+            {exportError}
+          </p>
+        )}
         <CameraLoader
           key={activeImageId ?? "no-image"}
           calibration={cameraCalibration}

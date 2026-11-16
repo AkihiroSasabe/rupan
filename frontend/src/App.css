@@ -1373,3 +1373,18 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 
   transform: translateX(-50%);
 }
+
+.export-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 65%);
+  color: white;
+}
+
+.export-error {
+  color: #b3261e;
+  white-space: pre-wrap;
+}
