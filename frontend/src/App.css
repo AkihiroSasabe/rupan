@@ -1388,3 +1388,25 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   color: #b3261e;
   white-space: pre-wrap;
 }
+
+.annotation-import-dialog label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+}
+
+.annotation-import-dialog input {
+  display: block;
+  margin-top: 4px;
+}
+
+.annotation-import-dialog p {
+  overflow-wrap: anywhere;
+}
+
+.annotation-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}

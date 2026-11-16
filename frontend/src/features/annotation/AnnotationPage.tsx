@@ -9,6 +9,9 @@ import {
 
 import ImageViewer from "./ImageViewer";
 import ImageImportDialog from "./ImageImportDialog";
+import AnnotationImportDialog, {
+  type ReadyImport,
+} from "./AnnotationImportDialog";
 import CadLibraryDialog from "./CadLibraryDialog";
 import {
   cadImportError,
@@ -128,6 +131,7 @@ function AnnotationPage() {
   const savedEditorsRef = useRef(new Map<string, ImageViewState>());
   const nextImageIdRef = useRef(1);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isAnnotationImportOpen, setIsAnnotationImportOpen] = useState(false);
   const [isCadLibraryOpen, setIsCadLibraryOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -1065,6 +1069,99 @@ function AnnotationPage() {
     }
   }
 
+  function applyAnnotationImport({
+    project,
+    models,
+    colors,
+    geometries,
+  }: ReadyImport) {
+    const prefix = `import-${crypto.randomUUID()}`;
+    const importedImages: ImagePair[] = project.images.map((image, index) => ({
+      id: `${prefix}-image-${index}`,
+      rgb: { name: image.name, file: colors.get(image.name)! },
+      depth: {
+        name: image.geometryName,
+        file: geometries.get(image.geometryName)!,
+      },
+    }));
+    const importedState: AnnotationState = { instances: [], cadPoints: [] };
+    const pointIds = new Map<string, string>();
+    project.cad.forEach((cad, cadIndex) => {
+      const model = models[cadIndex];
+      Object.entries(cad.points).forEach(([label, point], pointIndex) => {
+        const id = `${prefix}-point-${cadIndex}-${pointIndex}`;
+        pointIds.set(`${cadIndex}:${label}`, id);
+        importedState.cadPoints.push({
+          id,
+          cadModelId: model.id,
+          cadModelUrl: model.url,
+          objectPoint: { x: point[0], y: point[1], z: point[2] },
+        });
+      });
+    });
+    const editors = new Map<string, ImageViewState>();
+    for (const [index, image] of project.images.entries()) {
+      const imageId = importedImages[index].id;
+      const annotations = project.annotations.filter(
+        (item) => item.imageName === image.name,
+      );
+      for (const [number, annotation] of annotations.entries()) {
+        const cadIndex = project.cad.findIndex(
+          (cad) => cad.name === annotation.cadName,
+        );
+        const model = models[cadIndex];
+        const instance = createAnnotationInstance(
+          `${prefix}-instance-${index}-${number}`,
+          number,
+          model.url,
+          model.name,
+          imageId,
+          model.id,
+        );
+        instance.correspondences = annotation.correspondences.map((point) => ({
+          id: nextCorrespondenceIdRef.current++,
+          imagePoint: { x: point.imagePoint[0], y: point.imagePoint[1] },
+          cadPointId: pointIds.get(`${cadIndex}:${point.cadPoint}`)!,
+        }));
+        instance.poseHistory.present = {
+          pose: annotation.pose,
+          pnpPose: annotation.pose,
+          refinement: null,
+        };
+        importedState.instances.push(instance);
+      }
+      const first =
+        importedState.instances.find((instance) => instance.imageId === imageId)
+          ?.id ?? null;
+      editors.set(imageId, {
+        cameraCalibration: createCameraCalibration(image.camera),
+        depthScaleMm: image.scale,
+        activeInstanceId: first,
+        previousActiveInstanceId: first,
+        showAllPoses: false,
+        nextInstanceNumber: annotations.length,
+      });
+    }
+    for (const instance of globalAnnotation.instances) {
+      nextPnpRunId(instance.id);
+      nextDepthRunId(instance.id);
+    }
+    for (const url of uploadedCadUrlsRef.current) {
+      unregisterCadSource(url);
+      URL.revokeObjectURL(url);
+    }
+    uploadedCadUrlsRef.current = new Set(models.map((model) => model.url));
+    savedEditorsRef.current = editors;
+    setImages(importedImages);
+    setCadModels(models);
+    setAnnotation(importedState);
+    restoreImageEditor(
+      importedImages[0].id,
+      editors.get(importedImages[0].id)!,
+    );
+    setIsAnnotationImportOpen(false);
+  }
+
   const poseInstances = useMemo<PoseDisplayInstance[]>(() => {
     return instances.flatMap((instance) => {
       const pose = displayedPoseOf(instance);
@@ -1101,6 +1198,12 @@ function AnnotationPage() {
           instances={globalAnnotation.instances}
           onApply={applyCadLibraryChanges}
           onClose={() => setIsCadLibraryOpen(false)}
+        />
+      )}
+      {isAnnotationImportOpen && (
+        <AnnotationImportDialog
+          onApply={applyAnnotationImport}
+          onClose={() => setIsAnnotationImportOpen(false)}
         />
       )}
       {isImportOpen && (
@@ -1164,6 +1267,14 @@ function AnnotationPage() {
       </div>
 
       <div className="annotation-toolbar">
+        <button
+          type="button"
+          className="file-button"
+          disabled={isExporting}
+          onClick={() => setIsAnnotationImportOpen(true)}
+        >
+          Import annotations (JSON)
+        </button>
         <button
           type="button"
           className="file-button"
