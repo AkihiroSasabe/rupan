@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { MouseEvent, PointerEvent } from "react";
 import CadOverlay from "./CadOverlay";
 import ViewerFileHeader from "./ViewerFileHeader";
@@ -85,6 +85,8 @@ function ImageViewer({
     null,
   );
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
+  const [gamma, setGamma] = useState(1);
+  const gammaFilterId = `image-gamma-${useId().replace(/:/g, "")}`;
   const [axisDisplayMode, setAxisDisplayMode] =
     useState<AxisDisplayMode>("mesh");
   // 数値入力の途中で空欄や小数点だけになっても編集を続けられるよう、文字列で保持する。
@@ -405,6 +407,30 @@ function ImageViewer({
                     : "Zoom to region"}
               </button>
             )}
+            {imageInfo && (
+              <div className="image-gamma-control">
+                <label>
+                  Gamma
+                  <input
+                    type="range"
+                    min="0.2"
+                    max="3"
+                    step="0.05"
+                    value={gamma}
+                    onChange={(event) => setGamma(Number(event.target.value))}
+                  />
+                  <span>{gamma.toFixed(2)}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setGamma(1)}
+                  disabled={gamma === 1}
+                  aria-label="Reset gamma"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
             {isSelectingRegion && (
               <span className="image-zoom-hint" role="status">
                 Drag to select a region. Press Esc to cancel.
@@ -476,6 +502,15 @@ function ImageViewer({
       </div>
 
       <div className="viewer-content">
+        <svg className="image-gamma-filter" aria-hidden="true">
+          <filter id={gammaFilterId} colorInterpolationFilters="sRGB">
+            <feComponentTransfer>
+              <feFuncR type="gamma" amplitude="1" exponent={gamma} offset="0" />
+              <feFuncG type="gamma" amplitude="1" exponent={gamma} offset="0" />
+              <feFuncB type="gamma" amplitude="1" exponent={gamma} offset="0" />
+            </feComponentTransfer>
+          </filter>
+        </svg>
         {imageError ? (
           <p role="alert">{imageError}</p>
         ) : imageUrl ? (
@@ -506,6 +541,9 @@ function ImageViewer({
                   isPointSelectionEnabled ? "" : " is-selection-disabled"
                 }`}
                 src={imageUrl}
+                style={{
+                  filter: gamma === 1 ? undefined : `url(#${gammaFilterId})`,
+                }}
                 alt={fileName ?? "Selected image"}
                 draggable={false}
                 onError={() => {

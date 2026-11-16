@@ -833,7 +833,33 @@
 }
 
 .overlay-opacity input[type="range"] {
-  width: 52px;
+  width: 100px;
+}
+
+.image-gamma-control,
+.image-gamma-control label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.image-gamma-control input[type="range"] {
+  width: 100px;
+}
+
+.image-gamma-control button {
+  padding: 2px 5px;
+  font-size: 12px;
+}
+
+.image-gamma-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 .axis-display-control {
