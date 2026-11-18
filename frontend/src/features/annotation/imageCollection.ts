@@ -26,10 +26,10 @@ export type ImageEditorState = {
 
 export const SAMPLE_IMAGE_PAIR: ImagePair = {
   id: "sample-image",
-  rgb: { name: "000350.png", url: "/bop/itodd/val/000001/gray_png/000350.png" },
+  rgb: { name: "sample.png", url: "/bop/itodd/val/000001/gray_png/sample.png" },
   depth: {
-    name: "000350.png",
-    url: "/bop/itodd/val/000001/depth_png_0p1mm/000350.png",
+    name: "sample.png",
+    url: "/bop/itodd/val/000001/depth_png_0p1mm/sample.png",
   },
 };
 
