@@ -9,3 +9,7 @@ pose_core = { version = "0.1.0", path = "../pose_core" }
 pose_cv = { version = "0.1.0", path = "../pose_cv" }
 serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.53.1", features = ["full"] }
+tower-http = { version = "0.7.1", features = ["cors"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }
