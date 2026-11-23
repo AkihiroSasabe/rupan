@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import AnnotationPage from "./features/annotation/AnnotationPage";
+import { apiUrl } from "./lib/api";
 
 import "./App.css";
 
@@ -35,7 +36,7 @@ function App() {
       // サーバーとの通信には少し時間がかかるため、async を付けている。
       try {
         // fetch はサーバーへリクエストを送る機能
-        const response = await fetch("/api/v1/health");
+        const response = await fetch(apiUrl("/api/v1/health"));
 
         if (!response.ok) {
           throw new Error(`HTTP error: ${response.status}`);

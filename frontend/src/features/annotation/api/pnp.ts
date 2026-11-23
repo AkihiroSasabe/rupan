@@ -1,3 +1,4 @@
+import { apiUrl } from "../../../lib/api";
 import type { Camera, Correspondence, PoseEstimationResult } from "../types";
 
 // Backend API DTO (DTO: Data Transfer Object)
@@ -102,7 +103,7 @@ export async function solvePnp(
     })),
   };
 
-  const response = await fetch("/api/v1/pnp", {
+  const response = await fetch(apiUrl("/api/v1/pnp"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
