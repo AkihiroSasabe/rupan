@@ -1,0 +1,13 @@
+# ビルドに必要なバックエンドと設定ファイルだけをDockerへ送る。
+**
+!Cargo.toml
+!Cargo.lock
+!backend/
+!backend/**
+!Dockerfile
+!.dockerignore
+
+# バックエンド内にあっても、ローカル設定とビルド生成物は送らない。
+**/.env
+**/.env.*
+**/target
