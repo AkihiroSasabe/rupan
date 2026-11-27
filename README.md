@@ -59,21 +59,38 @@ VITE_API_BASE_URL=http://127.0.0.1:8080
 
 その後、`frontend` ディレクトリで `npm run dev` を実行し、`http://localhost:5173` を開きます。Viteが別のポートを使う場合や `127.0.0.1` で画面を開く場合は、そのオリジンとバックエンドの `ALLOWED_ORIGIN` を一致させてください。設定を変更した場合はViteを再起動します。通常の3000番への転送に戻す場合は `VITE_API_BASE_URL` を空欄に戻してください。
 
-### Cloudflare Pagesでの環境変数の設定
+### Cloudflare Workers Static Assetsでの公開
 
-Cloudflare Pagesで公開するときは、管理画面からビルド時の環境変数を設定します。
+フロントエンドは、Cloudflare Workers Static Assetsで配信します。`frontend/wrangler.jsonc` に、Viteが生成する `dist` を配信する設定を記載しています。Cloudflare側のWorker名は、このファイルの `name` と同じ `rupan` にします。別の名前で作成した場合は `name` を合わせてください。
 
-1. Cloudflareの管理画面で **Workers & Pages** を開き、対象のPagesプロジェクトを選びます。
-2. **Settings → Environment variables** を開きます。画面によっては **Variables and Secrets** と表示されます。
-3. 本番用の **Production** を選び、次の名前と値を追加して保存します。
+1. Cloudflareの管理画面で **Workers & Pages** を開き、対象のWorkerを選びます。
+2. **Settings → Build** でGitHubリポジトリを連携し、次の値を設定します。
+
+   | 項目 | 値 |
+   | --- | --- |
+   | Production branch | `main` |
+   | Root directory | `frontend` |
+   | Build command | `npm run build` |
+   | Deploy command | `npx wrangler deploy` |
+
+   WorkersではFramework presetやBuild output directoryの入力欄は使いません。出力先は `wrangler.jsonc` の `assets.directory` で指定します。`single-page-application` は、画面のURLを直接開いた場合にもReactの入口となる `index.html` を返す設定です。追加のWorkerスクリプトは不要です。
+
+3. 同じ **Settings → Build** の **Build variables and secrets** に、次の名前と値を追加して保存します。**Settings → Variables and Secrets** にある実行時変数とは別の設定です。
 
    | 名前 | 値の例 |
    | --- | --- |
    | `VITE_API_BASE_URL` | `https://あなたのバックエンド.run.app` |
+   | `NODE_VERSION` | `24` |
 
-4. ビルド・デプロイを実行します。設定後に、すでに配布済みのJavaScriptの接続先が自動で変わるわけではないため、値を変更した場合も再ビルド・再配置してください。
+   `NODE_VERSION` はビルドで使うNode.jsを、手元と同じ24系に揃える指定です。
 
-値には実際のCloud RunのURLを指定し、`/api/v1` は付けません。末尾の `/` はあってもなくても同じ接続先になります。プレビュー環境でも利用する場合は、**Preview** 側にも接続先を設定します。[Cloudflare Pagesの環境変数の設定手順](https://developers.cloudflare.com/pages/configuration/build-configuration/#environment-variables)
+4. `frontend/wrangler.jsonc` をGitにコミットし、GitHubの `main` にpushします。Git連携の自動ビルドが有効なら、Cloudflareがビルド・配置を実行します。配置成功後、管理画面に表示される `https://rupan.<自分のサブドメイン>.workers.dev` などの公開URLを開きます。
+
+`dist` はCloudflare上でビルドするため、Gitにコミットする必要はありません。設定後に、すでに配布済みのJavaScriptの接続先が自動で変わるわけではないため、環境変数を変更した場合も再ビルド・再配置してください。[Workers Buildsの設定手順](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
+
+`VITE_API_BASE_URL` には実際のCloud RunのURLを指定し、`/api/v1` は付けません。末尾の `/` はあってもなくても同じ接続先になります。
+
+画面の公開後は、バックエンドの `ALLOWED_ORIGIN` を実際のフロントエンドのオリジンに設定します。Cloud Runを認証必須で配置している場合、フロントエンドの公開だけではブラウザからAPIを利用できません。TurnstileとAPIの利用制限を追加してから、Cloud Runの一般公開設定を進めます。
 
 Cloudflareは、管理画面で設定した値をビルド環境に渡します。手元の `frontend/.env.local` をCloudflareへ送ったり、Gitにコミットしたりする必要はありません。このファイルは手元での設定用で、現在はGitの管理対象外です。なお、手元では `npm run dev` と `npm run build` の両方で読み込まれます。
 

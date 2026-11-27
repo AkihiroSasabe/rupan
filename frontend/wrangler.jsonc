@@ -1,0 +1,11 @@
+{
+    // Cloudflareの管理画面で作成したWorker名と一致させる。
+    "name": "rupan",
+    "compatibility_date": "2026-11-27",
+    "assets": {
+        // この設定ファイルから見た、Viteのビルド結果のディレクトリ。
+        "directory": "./dist",
+        // 画面のURLを直接開いた場合も、Reactの入口となるindex.htmlを返す。
+        "not_found_handling": "single-page-application",
+    },
+}
