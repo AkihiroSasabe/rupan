@@ -183,6 +183,21 @@ Cloudflareは、管理画面で設定した値をビルド環境に渡します�
 
    ヘルスチェックは200と `{"status":"ok"}`、トークンなしのPnPは403になることを確認します。どちらも `Access-Control-Allow-Origin: https://rupan.sasabe.workers.dev` を返します。公開画面のヘルスチェックは、Cloud Runの一般公開設定を行うまでは引き続き `disconnected` です。一般公開後は、実際のTurnstileでPnPが成功することと、キャンセルした場合に計算を送信しないことも確認します。
 
+### Cloud Runを一般公開する
+
+上の認証付きプロキシ経由で、ヘルスチェックが200、トークンなしのPnPが403になることを確認し、フロントエンドもSitekeyを設定して再配置したら、一般公開設定を行います。イメージや環境変数の更新だけでは、Cloud Runの認証必須設定は解除されません。
+
+```bash
+gcloud run services update rupan-api \
+  --project=rupan-515612 \
+  --region=asia-northeast1 \
+  --no-invoker-iam-check
+```
+
+これはCloud Runの入口で要求していたGoogle Cloud IAMの認証を解除する設定です。Axumで実装したTurnstile検証とAPI利用制限は引き続き有効です。[Cloud Runの一般公開設定](https://docs.cloud.google.com/run/docs/authenticating/public)
+
+設定後に `https://rupan.sasabe.workers.dev/` を再読み込みし、`Backend: connected` になることを確認します。ヘルスチェックにTurnstileは不要なので、この表示だけではTurnstileの動作確認にはなりません。対応点を選んで **Solve PnP** を押し、Turnstileの確認後に姿勢推定が成功することも確認してください。
+
 ## バックエンドのコンテナ化
 
 Dockerを使うと、Rustの実行ファイルとOpenCVのライブラリをまとめた「イメージ」を作成できます。そのイメージから起動した実行環境が「コンテナ」です。この手順は手元のDockerだけで実行でき、CloudflareやGoogle Cloudの契約は不要です。
