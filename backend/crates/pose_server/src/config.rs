@@ -2,9 +2,12 @@ use std::{env, net::IpAddr, net::SocketAddr};
 
 use axum::http::{HeaderValue, Uri};
 
+use crate::protection::TurnstileConfig;
+
 pub struct ServerConfig {
     pub address: SocketAddr,
     pub allowed_origin: Option<HeaderValue>,
+    pub turnstile: Option<TurnstileConfig>,
 }
 
 impl ServerConfig {
@@ -12,7 +15,19 @@ impl ServerConfig {
         let host = read_env("HOST")?;
         let port = read_env("PORT")?;
         let allowed_origin = read_env("ALLOWED_ORIGIN")?;
-        Self::from_values(host.as_deref(), port.as_deref(), allowed_origin.as_deref())
+        let mut config =
+            Self::from_values(host.as_deref(), port.as_deref(), allowed_origin.as_deref())?;
+        // K_SERVICEはCloud Runが自動設定する。公開用の環境では検証なしで起動させない。
+        let cloud_run = read_env("K_SERVICE")?.is_some();
+        config.turnstile = TurnstileConfig::from_values(
+            read_env("TURNSTILE_SECRET_KEY")?,
+            read_env("TURNSTILE_EXPECTED_HOSTNAME")?,
+            cloud_run,
+        )?;
+        if cloud_run && config.allowed_origin.is_none() {
+            return Err("Cloud RunではALLOWED_ORIGINを設定してください".to_owned());
+        }
+        Ok(config)
     }
 
     fn from_values(
@@ -35,6 +50,7 @@ impl ServerConfig {
         Ok(Self {
             address: SocketAddr::new(host, port),
             allowed_origin: allowed_origin.map(parse_origin).transpose()?,
+            turnstile: None,
         })
     }
 }

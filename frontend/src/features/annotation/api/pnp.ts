@@ -80,6 +80,7 @@ type ErrorResponseDto = {
 export async function solvePnp(
   camera: Camera,
   correspondences: Correspondence[],
+  turnstileToken?: string,
 ): Promise<PoseEstimationResult> {
   const request: SolvePnpRequestDto = {
     camera: {
@@ -107,8 +108,10 @@ export async function solvePnp(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {}),
     },
     body: JSON.stringify(request),
+    signal: AbortSignal.timeout(20_000),
   });
 
   if (!response.ok) {

@@ -43,6 +43,7 @@ import {
 import EstimatedPosePanel from "./EstimatedPosePanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
+import { useTurnstile } from "../../components/useTurnstile";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
 import { buildAnnotationExport } from "./annotationExport";
 import type { DepthImage } from "./depthImage";
@@ -120,6 +121,7 @@ function instanceStatus(instance: AnnotationInstance): string {
 }
 
 function AnnotationPage() {
+  const { verify, dialog: verificationDialog } = useTurnstile();
   const [images, setImages] = useState<ImagePair[]>([SAMPLE_IMAGE_PAIR]);
   const [activeImageId, setActiveImageId] = useState<string | null>(
     SAMPLE_IMAGE_PAIR.id,
@@ -504,7 +506,10 @@ function AnnotationPage() {
     }));
 
     try {
-      const estimatedResult = await solvePnp(camera, correspondences);
+      const token = await verify();
+      // 確認ダイアログの表示中に画像などが切り替わった場合は送信しない。
+      if (pnpRunIdsRef.current.get(instanceId) !== runId) return;
+      const estimatedResult = await solvePnp(camera, correspondences, token);
       if (pnpRunIdsRef.current.get(instanceId) !== runId) {
         return;
       }
@@ -1187,6 +1192,7 @@ function AnnotationPage() {
 
   return (
     <main className="annotation-page">
+      {verificationDialog}
       {isExporting && (
         <div className="export-overlay" role="status">
           Exporting annotations…

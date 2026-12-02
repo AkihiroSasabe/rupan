@@ -1,10 +1,13 @@
 mod config;
+mod protection;
 
-use std::io;
+use std::{io, sync::Arc};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
+    extract::DefaultBodyLimit,
     http::{HeaderValue, Method, StatusCode, header::CONTENT_TYPE},
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -14,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use tower_http::cors::CorsLayer;
 
 use config::ServerConfig;
+use protection::{ApiProtection, ComputePermit, TOKEN_HEADER};
 
 // GET /api/v1/health
 #[derive(Serialize)]
@@ -39,9 +43,18 @@ struct SolvePnpResponse {
 }
 
 async fn solve_pnp_handler(
+    Extension(permit): Extension<ComputePermit>,
     Json(request): Json<SolvePnpRequest>,
 ) -> Result<Json<SolvePnpResponse>, ApiError> {
-    let estimated_result = solve_pnp(&request.camera, &request.correspondences)?;
+    validate_pnp_input(&request)?;
+    // OpenCVの同期計算で、HTTP通信を処理する非同期スレッドを塞がない。
+    let estimated_result = tokio::task::spawn_blocking(move || {
+        let result = solve_pnp(&request.camera, &request.correspondences);
+        drop(permit);
+        result
+    })
+    .await
+    .map_err(|_| ApiError::ComputeFailed)??;
 
     Ok(Json(SolvePnpResponse {
         pose: estimated_result.pose,
@@ -49,10 +62,58 @@ async fn solve_pnp_handler(
     }))
 }
 
+fn validate_pnp_input(request: &SolvePnpRequest) -> Result<(), ApiError> {
+    if request.correspondences.len() > 256 {
+        return Err(ApiError::InvalidInput(
+            "At most 256 correspondences are allowed.",
+        ));
+    }
+    let camera = request.camera;
+    let intrinsics = camera.intrinsics;
+    let distortion = camera.distortion;
+    let camera_values = [
+        intrinsics.fx,
+        intrinsics.fy,
+        intrinsics.cx,
+        intrinsics.cy,
+        distortion.k1,
+        distortion.k2,
+        distortion.p1,
+        distortion.p2,
+        distortion.k3,
+    ];
+    if camera.image_size.width == 0
+        || camera.image_size.height == 0
+        || intrinsics.fx <= 0.0
+        || intrinsics.fy <= 0.0
+        || camera_values
+            .iter()
+            .any(|value| !value.is_finite() || value.abs() > 1e12)
+        || request.correspondences.iter().any(|point| {
+            [
+                point.image_point.x,
+                point.image_point.y,
+                point.object_point.x,
+                point.object_point.y,
+                point.object_point.z,
+            ]
+            .iter()
+            .any(|value| !value.is_finite() || value.abs() > 1e12)
+        })
+    {
+        return Err(ApiError::InvalidInput(
+            "Camera parameters and points must contain valid, finite values.",
+        ));
+    }
+    Ok(())
+}
+
 // API error
 #[derive(Debug)]
 enum ApiError {
     PoseEstimation(PoseEstimationError),
+    InvalidInput(&'static str),
+    ComputeFailed,
 }
 
 impl From<PoseEstimationError> for ApiError {
@@ -71,6 +132,20 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         // ApiError を HTTP Response に変換する処理
         match self {
+            ApiError::InvalidInput(message) => (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: message.to_owned(),
+                }),
+            )
+                .into_response(),
+            ApiError::ComputeFailed => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: "Pose computation failed.".to_owned(),
+                }),
+            )
+                .into_response(),
             // 2D-3D対応点の個数が不足した場合のエラー
             ApiError::PoseEstimation(PoseEstimationError::NotEnoughCorrespondences {
                 provided,
@@ -119,10 +194,24 @@ impl IntoResponse for ApiError {
     }
 }
 
-fn create_app(allowed_origin: Option<HeaderValue>) -> Router {
+fn create_app(allowed_origin: Option<HeaderValue>, protection: Arc<ApiProtection>) -> Router {
     let app = Router::new()
-        .route("/api/v1/health", get(health_handler))
-        .route("/api/v1/pnp", post(solve_pnp_handler));
+        .route(
+            "/api/v1/health",
+            get(health_handler).route_layer(middleware::from_fn_with_state(
+                protection.clone(),
+                protection::protect_health,
+            )),
+        )
+        .route(
+            "/api/v1/pnp",
+            post(solve_pnp_handler)
+                .layer(DefaultBodyLimit::max(64 * 1024))
+                .route_layer(middleware::from_fn_with_state(
+                    protection,
+                    protection::protect_pnp,
+                )),
+        );
 
     // ローカルではViteのAPI転送を使うため、未設定ならCORSは追加しない。
     match allowed_origin {
@@ -130,7 +219,7 @@ fn create_app(allowed_origin: Option<HeaderValue>) -> Router {
             CorsLayer::new()
                 .allow_origin([origin])
                 .allow_methods([Method::GET, Method::POST])
-                .allow_headers([CONTENT_TYPE]),
+                .allow_headers([CONTENT_TYPE, TOKEN_HEADER]),
         ),
         None => app,
     }
@@ -140,7 +229,8 @@ fn create_app(allowed_origin: Option<HeaderValue>) -> Router {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ServerConfig::from_env()
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-    let app = create_app(config.allowed_origin);
+    let protection = ApiProtection::new(config.turnstile)?;
+    let app = create_app(config.allowed_origin, protection);
     let listener = tokio::net::TcpListener::bind(config.address).await?;
 
     println!("Server listening on {}", listener.local_addr()?);
@@ -162,7 +252,10 @@ mod tests {
     const ALLOWED_ORIGIN: &str = "https://rupan.pages.dev";
 
     fn app_with_cors() -> Router {
-        create_app(Some(HeaderValue::from_static(ALLOWED_ORIGIN)))
+        create_app(
+            Some(HeaderValue::from_static(ALLOWED_ORIGIN)),
+            ApiProtection::new(None).unwrap(),
+        )
     }
 
     // ブラウザが POST の前に送る、CORS の事前確認リクエスト (OPTIONS) を作る。
@@ -172,7 +265,10 @@ mod tests {
             .uri("/api/v1/pnp")
             .header(header::ORIGIN, origin)
             .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-            .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
+            .header(
+                header::ACCESS_CONTROL_REQUEST_HEADERS,
+                "content-type,x-turnstile-token",
+            )
             .body(Body::empty())
             .unwrap()
     }
@@ -181,7 +277,7 @@ mod tests {
     async fn health_remains_available_without_cors_configuration() {
         // CORS の設定がなくてもヘルスチェックに応答できる。
         // oneshot はサーバーを起動せず、リクエストをアプリに送る。
-        let response = create_app(None)
+        let response = create_app(None, ApiProtection::new(None).unwrap())
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/health")
@@ -220,7 +316,7 @@ mod tests {
         );
         assert_eq!(
             response.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS],
-            "content-type"
+            "content-type,x-turnstile-token"
         );
     }
 

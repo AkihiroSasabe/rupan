@@ -3,4 +3,6 @@
 interface ImportMetaEnv {
   // 読み取り専用の文字列。? は未設定でもよいことを表す。
   readonly VITE_API_BASE_URL?: string;
+  // ブラウザで使う公開用のSitekey。Secret keyはここへ追加しない。
+  readonly VITE_TURNSTILE_SITE_KEY?: string;
 }
