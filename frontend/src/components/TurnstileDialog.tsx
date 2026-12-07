@@ -22,7 +22,7 @@ export default function TurnstileDialog({
       if (!cancelled)
         onFinish(
           new Error(
-            "Human verification failed or timed out. Please run PnP again.",
+            "Human verification failed or timed out. Please verify access again.",
           ),
         );
       return true;
@@ -35,7 +35,7 @@ export default function TurnstileDialog({
         api = loaded;
         widget = api.render(container.current!, {
           sitekey,
-          action: "pnp",
+          action: "session",
           theme: "light",
           callback: (token) => {
             if (!cancelled) onFinish(token);
@@ -72,8 +72,10 @@ export default function TurnstileDialog({
         onFinish(new Error("Human verification was cancelled."));
       }}
     >
-      <h2 id="turnstile-title">Verify to run pose estimation</h2>
-      <p id="turnstile-description">Complete the check to continue.</p>
+      <h2 id="turnstile-title">Verify access to Rupan</h2>
+      <p id="turnstile-description">
+        Complete this check to use pose estimation for 120 minutes.
+      </p>
       <div ref={container} />
       <button
         type="button"

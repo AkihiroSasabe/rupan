@@ -1,12 +1,16 @@
 mod config;
 mod protection;
+mod session;
 
 use std::{io, sync::Arc};
 
 use axum::{
     Extension, Json, Router,
     extract::DefaultBodyLimit,
-    http::{HeaderValue, Method, StatusCode, header::CONTENT_TYPE},
+    http::{
+        HeaderValue, Method, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -204,6 +208,10 @@ fn create_app(allowed_origin: Option<HeaderValue>, protection: Arc<ApiProtection
             )),
         )
         .route(
+            "/api/v1/session",
+            post(protection::create_session).with_state(protection.clone()),
+        )
+        .route(
             "/api/v1/pnp",
             post(solve_pnp_handler)
                 .layer(DefaultBodyLimit::max(64 * 1024))
@@ -219,7 +227,7 @@ fn create_app(allowed_origin: Option<HeaderValue>, protection: Arc<ApiProtection
             CorsLayer::new()
                 .allow_origin([origin])
                 .allow_methods([Method::GET, Method::POST])
-                .allow_headers([CONTENT_TYPE, TOKEN_HEADER]),
+                .allow_headers([CONTENT_TYPE, TOKEN_HEADER, AUTHORIZATION]),
         ),
         None => app,
     }
@@ -267,7 +275,7 @@ mod tests {
             .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
             .header(
                 header::ACCESS_CONTROL_REQUEST_HEADERS,
-                "content-type,x-turnstile-token",
+                "content-type,x-turnstile-token,authorization",
             )
             .body(Body::empty())
             .unwrap()
@@ -316,7 +324,7 @@ mod tests {
         );
         assert_eq!(
             response.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS],
-            "content-type,x-turnstile-token"
+            "content-type,x-turnstile-token,authorization"
         );
     }
 

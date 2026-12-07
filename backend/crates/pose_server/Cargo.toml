@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 axum = "0.8.9"
+jsonwebtoken = { version = "10.2.0", default-features = false, features = ["aws_lc_rs"] }
 pose_core = { version = "0.1.0", path = "../pose_core" }
 pose_cv = { version = "0.1.0", path = "../pose_cv" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }

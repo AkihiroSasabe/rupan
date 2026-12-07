@@ -1,82 +1,23 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense } from "react";
+import LandingPage from "./LandingPage";
 
-import AnnotationPage from "./features/annotation/AnnotationPage";
-import { apiUrl } from "./lib/api";
+// 重い3D表示用のコードは、作業画面を開くときに読み込む。
+const AnnotationApp = lazy(() => import("./AnnotationApp"));
 
-import "./App.css";
-
-type HealthResponse = {
-  status: string;
-};
-
-// App という画面部品（Reactコンポーネント）を作る関数
-// JSX (JavaScriptでReactのUIを書くための構文) を return で返す。
-// React がこの記述をもとに、index.html 内の #root 要素の中へ実際の HTML を生
-function App() {
-  // return より前は、「バックエンド（サーバー）に接続できるか確認し、その結果を画面に表示する準備」
-
-  // 画面に表示する値を保存する仕組み
-  // const は、この変数名への再代入を禁止する宣言
-  // useState は関数
-  // backendStatus は現在の状態を表す変数
-  //    最初の値は "checking..."（確認中）
-  // setBackendStatus は backendStatus の値を更新するための関数
-  const [backendStatus, setBackendStatus] = useState<string>("checking...");
-
-  // useEffect(() => {...}, [])
-  //     第1引数：あとで実行してほしい関数
-  //     第2引数：第1引数の関数を「いつ再実行するか」を決める依存配列。
-  //         リストは、どの値が変わったら、この処理をもう一度動かすか を指定。
-  //         空の配列 []：監視する値がない → 初回表示後だけ実行
-
-  useEffect(() => {
-    // useEffect は「画面が最初に表示されたあとで実行したい処理」を書く場所。
-    async function checkBackend() {
-      // ここではバックエンドへの接続確認を開始。
-      // サーバーとの通信には少し時間がかかるため、async を付けている。
-      try {
-        // fetch はサーバーへリクエストを送る機能
-        const response = await fetch(apiUrl("/api/v1/health"));
-
-        if (!response.ok) {
-          throw new Error(`HTTP error: ${response.status}`);
-        }
-
-        const data: HealthResponse = await response.json();
-
-        setBackendStatus(
-          data.status === "ok" ? "connected" : "unexpected response",
-        );
-      } catch (error) {
-        console.error(error);
-        setBackendStatus("disconnected");
-      }
-    }
-
-    checkBackend();
-  }, []);
-
-  // return (
-  //   <main>
-  //     <h1>Rupan: Rusty Pose Annotation Tool</h1>
-  //     <p>
-  //       Backend: {backendStatus}
-  //     </p>
-  //   </main>
-  // )
-  //
-
+export default function App() {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/") return <LandingPage />;
+  if (path === "/annotate") {
+    return (
+      <Suspense fallback={<p role="status">Loading annotation workspace...</p>}>
+        <AnnotationApp />
+      </Suspense>
+    );
+  }
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>Rupan: Rusty Pose Annotation Tool</h1>
-      </header>
-
-      <AnnotationPage />
-
-      <footer className="app-footer">Backend: {backendStatus}</footer>
-    </div>
+    <main className="landing-page">
+      <h1>Page not found</h1>
+      <a href="/">Back to Rupan</a>
+    </main>
   );
 }
-
-export default App;

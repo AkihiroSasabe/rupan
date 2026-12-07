@@ -22,6 +22,7 @@ impl ServerConfig {
         config.turnstile = TurnstileConfig::from_values(
             read_env("TURNSTILE_SECRET_KEY")?,
             read_env("TURNSTILE_EXPECTED_HOSTNAME")?,
+            read_env("SESSION_SIGNING_KEY")?,
             cloud_run,
         )?;
         if cloud_run && config.allowed_origin.is_none() {

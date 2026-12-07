@@ -2,6 +2,13 @@
 
 画像内の物体の姿勢を3D-CADモデルでアノテーションするツールである。
 
+## 画面構成
+
+- `/`：紹介・簡単な使い方を表示する入口ページ。`Start annotating` から作業画面を開きます。
+- `/annotate`：アノテーションの作業画面。`Guide / About ↗` は入口ページを**新しいタブ**で開くため、元のタブの作業は残ります。
+
+入口の本文と素材の仮置きは `frontend/src/LandingPage.tsx`、見た目は `frontend/src/landing.css` で編集できます。スクリーンショットやGIFは後から追加する想定です。表示文言は英語、ソースコードのコメントは日本語で統一します。`wrangler.jsonc` のSPA設定により、公開後も `/annotate` を直接開けます。
+
 ## ローカルでの起動とバックエンドの設定
 
 リポジトリのルートでバックエンドを起動します。
@@ -21,13 +28,14 @@ npm run dev
 
 バックエンドには、起動するターミナルまたは実行環境で次の環境変数を設定できます。`.env` ファイルの自動読み込みは行いません。
 
-| 環境変数         | 未設定時         | 用途                                                                                                                              |
-| ---------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `HOST`           | `127.0.0.1`      | 待受するIPアドレス。Cloud Runでは `0.0.0.0` を設定する                                                                            |
-| `PORT`           | `3000`           | 待受ポート番号（1〜65535）。Cloud Runでは実行環境が渡す値を使用する                                                               |
-| `ALLOWED_ORIGIN` | CORSを追加しない | 別のURLで公開するフロントエンドのオリジンを1つ許可する。（ブラウザに「このフロントエンドからAPIを呼び出してよい」と伝える設定。） |
-| `TURNSTILE_SECRET_KEY` | ローカルでは検証しない | TurnstileのSecret key。Cloud Runでは必須。Secret Managerから渡す |
-| `TURNSTILE_EXPECTED_HOSTNAME` | ローカルでは検証しない | 検証結果に要求するホスト名。Cloud Runでは必須。`https://` や末尾の `/` は付けない |
+| 環境変数                      | 未設定時               | 用途                                                                                                                              |
+| ----------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `HOST`                        | `127.0.0.1`            | 待受するIPアドレス。Cloud Runでは `0.0.0.0` を設定する                                                                            |
+| `PORT`                        | `3000`                 | 待受ポート番号（1〜65535）。Cloud Runでは実行環境が渡す値を使用する                                                               |
+| `ALLOWED_ORIGIN`              | CORSを追加しない       | 別のURLで公開するフロントエンドのオリジンを1つ許可する。（ブラウザに「このフロントエンドからAPIを呼び出してよい」と伝える設定。） |
+| `TURNSTILE_SECRET_KEY`        | ローカルでは検証しない | TurnstileのSecret key。Cloud Runでは必須。Secret Managerから渡す                                                                  |
+| `TURNSTILE_EXPECTED_HOSTNAME` | ローカルでは検証しない | 検証結果に要求するホスト名。Cloud Runでは必須。`https://` や末尾の `/` は付けない                                                 |
+| `SESSION_SIGNING_KEY`         | ローカルでは検証しない | セッションの署名用秘密キー。暗号学的乱数32バイトを64桁の16進数にした値。Turnstileを使う場合は必須。Secret Managerから渡す         |
 
 `127.0.0.1` は同じ実行環境からの接続専用です。`0.0.0.0` は、その実行環境のすべてのIPv4の入口で待ち受けます。`0.0.0.0` はブラウザに入力する接続先ではありません。
 
@@ -45,7 +53,7 @@ CORSはブラウザに対する通信許可の設定です。認証やAPIへの�
 
 ## フロントエンドのAPI接続先
 
-`VITE_API_BASE_URL` で、ヘルスチェックとPnPの接続先をまとめて変更できます。未設定または空欄なら `/api/v1/health` と `/api/v1/pnp` を使うため、ローカルでは従来の起動コマンドのまま動作します。サンプル画像・CADなどの読み込み先は変更しません。
+`VITE_API_BASE_URL` で、ヘルスチェック・セッション発行・PnPの接続先をまとめて変更できます。未設定または空欄なら `/api/v1/health`・`/api/v1/session`・`/api/v1/pnp` を使うため、ローカルでは従来の起動コマンドのまま動作します。サンプル画像・CADなどの読み込み先は変更しません。
 
 ローカルで別ポートのバックエンドへの接続を確認する例です。まず、リポジトリのルートで起動します。
 
@@ -68,22 +76,22 @@ VITE_API_BASE_URL=http://127.0.0.1:8080
 1. Cloudflareの管理画面で **Workers & Pages** を開き、対象のWorkerを選びます。
 2. **Settings → Build** でGitHubリポジトリを連携し、次の値を設定します。
 
-   | 項目 | 値 |
-   | --- | --- |
-   | Production branch | `main` |
-   | Root directory | `frontend` |
-   | Build command | `npm run build` |
-   | Deploy command | `npx wrangler deploy` |
+   | 項目              | 値                    |
+   | ----------------- | --------------------- |
+   | Production branch | `main`                |
+   | Root directory    | `frontend`            |
+   | Build command     | `npm run build`       |
+   | Deploy command    | `npx wrangler deploy` |
 
    WorkersではFramework presetやBuild output directoryの入力欄は使いません。出力先は `wrangler.jsonc` の `assets.directory` で指定します。`single-page-application` は、画面のURLを直接開いた場合にもReactの入口となる `index.html` を返す設定です。追加のWorkerスクリプトは不要です。
 
 3. 同じ **Settings → Build** の **Build variables and secrets** に、次の名前と値を追加して保存します。**Settings → Variables and Secrets** にある実行時変数とは別の設定です。
 
-   | 名前 | 値の例 |
-   | --- | --- |
-   | `VITE_API_BASE_URL` | `https://あなたのバックエンド.run.app` |
-   | `VITE_TURNSTILE_SITE_KEY` | Turnstileで発行した公開用のSitekey |
-   | `NODE_VERSION` | `24` |
+   | 名前                      | 値の例                                 |
+   | ------------------------- | -------------------------------------- |
+   | `VITE_API_BASE_URL`       | `https://あなたのバックエンド.run.app` |
+   | `VITE_TURNSTILE_SITE_KEY` | Turnstileで発行した公開用のSitekey     |
+   | `NODE_VERSION`            | `24`                                   |
 
    `NODE_VERSION` はビルドで使うNode.jsを、手元と同じ24系に揃える指定です。
 
@@ -103,75 +111,97 @@ Cloudflareは、管理画面で設定した値をビルド環境に渡します�
 
 ## TurnstileとAPIの利用制限
 
-公開画面でPnPを実行すると、Turnstileの確認ダイアログが開きます。Managedモードでは、必要に応じてチェックボックスが表示されます。画像・CADの閲覧や対応点の編集では確認を要求しません。PnPリクエストごとに新しいトークンを取得し、`X-Turnstile-Token` ヘッダーで送信します。
+入口ページでは確認を行わず、作業画面 `/annotate` を開いた直後にTurnstileの確認を開始します。Managedモードでは、必要に応じてチェックボックスが表示されます。成功後は**発行から120分間**、PnPを繰り返しても再確認しません。計算のたびに有効期限が延長される仕組みではありません。
 
-バックエンドはCloudflareのSiteverify APIでトークンを検証し、`success`、`hostname`、`action=pnp` が一致した場合だけ計算します。トークンの欠落・検証失敗・再利用は403、検証先の障害や5秒の通信タイムアウトは503で拒否します。検証先のURLはサーバー内で固定しており、クライアントから変更できません。[Turnstileのサーバー側検証](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+1. フロントエンドはTurnstileのトークンを `POST /api/v1/session` の `X-Turnstile-Token` ヘッダーで送ります。
+2. バックエンドはCloudflareのSiteverifyで `success`・`hostname`・`action=session` を検証し、署名付きセッション（JWT）と期限を返します。トークンの欠落・検証失敗・再利用は403、検証先の障害や5秒の通信タイムアウトは503です。検証先のURLはサーバー内で固定しています。[Turnstileのサーバー側検証](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+3. PnPには `Authorization: Bearer <セッション>` を付けます。バックエンドは毎回、署名・期限・用途を検証します。この段階でSiteverifyへの通信は行いません。セッションの欠落・改ざん・期限切れは401で、計算を実行しません。
 
-| 制限対象 | 上限 |
-| --- | --- |
-| PnPへの呼び出し | 1プロセス全体で最大5件の連続呼び出し。その後は2秒ごとに1件分を回復（持続的には毎分30件相当） |
-| ヘルスチェック | 最大10件の連続呼び出し。その後は0.5秒ごとに1件分を回復 |
-| PnPの同時処理 | 検証待ちを含め2件。切断後も計算が続く場合は終了まで枠を保持 |
-| PnPリクエスト本文 | 64 KiB |
-| 1回の対応点数 | 最大256組 |
+セッションは同じタブの `sessionStorage` に保存し、再読み込みでも引き継ぎます（ストレージを使用できない場合はメモリ内のみ）。これは確認結果の保存であり、編集中のアノテーションを再読み込み後に復元する機能ではありません。新しいタブでは原則として別の確認を行います。署名キーを維持すればCloud Runの再起動後もセッションは有効です。キーを変更すると既存のセッションは無効になります。
 
-頻度・同時処理の超過は429と `Retry-After: 2` を返します。本文超過は413、対応点数超過や不正なカメラ値は400です。頻度の上限には失敗したリクエストも含み、Siteverifyを呼ぶ前に判定します。IPアドレスを申告するヘッダーを信用せず、全利用者を合計した上限を使います。ヘルスチェックにTurnstileトークンは不要です。
+120分経過しただけでは編集を中断せず、次のPnP実行時に再確認します。確認をキャンセル・失敗しても、対応点や推定結果は消しません。`Verify access` からやり直せます。サーバーから401が返った場合も再確認後に一度だけ再試行し、429や計算エラーでは確認を要求しません。
 
-頻度制限とトークンの再利用検出はプロセス内のメモリに保存するため、再起動時にリセットされ、複数のインスタンスやリビジョン間では共有しません。Cloud Runの最大インスタンス数1と併用しますが、これらはアプリの処理量の制限であり、DDoSの完全な防止や料金の上限保証ではありません。
+| 制限対象                   | 上限                                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| PnPへの呼び出し            | 1プロセス全体で最大5件の連続呼び出し。その後は2秒ごとに1件分を回復（持続的には毎分30件相当） |
+| セッション発行への呼び出し | PnPとは別枠で最大5件の連続呼び出し。その後は2秒ごとに1件分を回復                             |
+| ヘルスチェック             | 最大10件の連続呼び出し。その後は0.5秒ごとに1件分を回復                                       |
+| PnPの同時処理              | 2件。切断後も計算が続く場合は終了まで枠を保持                                                |
+| Turnstileの同時検証        | PnPとは別枠で2件                                                                             |
+| PnPリクエスト本文          | 64 KiB                                                                                       |
+| 1回の対応点数              | 最大256組                                                                                    |
+
+頻度・同時処理の超過は429と `Retry-After: 2` を返します。本文超過は413、対応点数超過や不正なカメラ値は400です。頻度の上限には失敗したリクエストも含み、Siteverifyや計算を呼ぶ前に判定します。IPアドレスを申告するヘッダーを信用せず、全利用者を合計した上限を使います。ヘルスチェックにセッションは不要です。
+
+頻度制限とTurnstileトークンの再利用検出はプロセス内のメモリに保存するため、再起動時にリセットされ、複数のインスタンスやリビジョン間では共有しません。Cloud Runの最大インスタンス数1と併用しますが、これらはアプリの処理量の制限であり、DDoSの完全な防止や料金の上限保証ではありません。
 
 ### ローカル開発
 
-`cargo run -p pose_server` と `npm run dev` は、Turnstileのキーを設定しなければ従来どおり動作します。ローカルでキーを設定する場合は、バックエンドのSecret keyとホスト名を両方設定してください。
+`cargo run -p pose_server` と `npm run dev` は、Turnstileのキーを設定しなければ従来どおり動作します。ローカルで確認を有効にする場合は、バックエンドの `TURNSTILE_SECRET_KEY`・`TURNSTILE_EXPECTED_HOSTNAME`・`SESSION_SIGNING_KEY` をすべて設定し、フロントエンドにも対応するSitekeyを設定してください。
 
-本番ビルドでは `VITE_TURNSTILE_SITE_KEY` が空欄の場合、PnPを送信せず設定不足のメッセージを表示します。Cloud Runでは自動設定される `K_SERVICE` を検出し、Secret key・ホスト名・`ALLOWED_ORIGIN` が不足している場合は起動を拒否します。テスト用のSecret keyもCloud Runでは拒否します。キーやトークンの値をログへ出力しません。
+本番ビルドでは `VITE_TURNSTILE_SITE_KEY` が空欄の場合、PnPを送信せず設定不足のメッセージを表示します。Cloud Runでは自動設定される `K_SERVICE` を検出し、Secret key・ホスト名・署名キー・`ALLOWED_ORIGIN` が不足している場合は起動を拒否します。テスト用のSecret keyもCloud Runでは拒否します。キーやトークンの値をログへ出力しません。
 
-### 公開用のキーを設定する手順
+### 公開用のキーとセッション方式への更新
 
-以下は現在の構成（Google Cloudプロジェクト `rupan-515612`、東京リージョン、フロントエンド `https://rupan.sasabe.workers.dev`）での手順です。Cloud Runの一般公開は、これらの設定と検証の後に行います。
+以下は現在の構成（Google Cloudプロジェクト `rupan-515612`、東京リージョン、フロントエンド `https://rupan.sasabe.workers.dev`）での手順です。**すでにTurnstileを設定している場合は、既存のSitekey・Secret keyをそのまま使い、手順3から進めます。** 今回追加した署名キーはバックエンド専用で、`VITE_` 変数には設定しません。
 
 1. CloudflareのTurnstileウィジェットで、Hostnameを `rupan.sasabe.workers.dev`、モードをManagedにします。Pre-clearanceは不要です。
-2. Workerの **Settings → Build → Build variables and secrets** に、`VITE_TURNSTILE_SITE_KEY` として発行されたSitekeyを保存します。Secret keyはここへ設定しません。変更をGitHubへpushし、フロントエンドを再ビルド・再配置します。
-3. Secret Managerに秘密キーの保存先を作成します。初回だけ実行します。
+2. Workerの **Settings → Build → Build variables and secrets** に、`VITE_TURNSTILE_SITE_KEY` としてSitekeyを保存します。TurnstileのSecret keyは、Google CloudのSecret Managerの `rupan-turnstile-secret` に保存し、実行用サービスアカウントへ `roles/secretmanager.secretAccessor` を付与します。すでに設定済みなら変更不要です。
 
    ```bash
+   # (1) Google CloudのSecret Managerに `rupan-turnstile-secret` を作成するコマンド (初回のみ。設定済みの場合はスキップ)
    gcloud secrets create rupan-turnstile-secret \
      --project=rupan-515612 \
      --replication-policy=automatic
+
+   # (2) Google Cloudの管理画面で、そのシークレットの New version からTurnstileのSecret keyを保存
+   # (3) rupan-runtime に、このシークレットを読み取る権限を付与
    ```
 
-4. Google Cloudの管理画面で **Secret Manager → rupan-turnstile-secret → New version** を開き、発行されたSecret keyを値として保存します。初回のバージョン番号は `1` です。Git、チャット、フロントエンド、Dockerfileへ秘密キーを書きません。
-5. Cloud Runの実行用サービスアカウントに、この秘密キーを読む権限だけを与えます。
+3. セッション署名キーをローカルで生成し、そのままGoogle CloudのSecret Managerへ保存します。初回だけ実行します。キー本体を画面やファイルに出力しません。ブラウザに渡すのは、そのキーを使ってバックエンドが作ったセッショントークン。
 
    ```bash
-   gcloud secrets add-iam-policy-binding rupan-turnstile-secret \
+   python3 -c 'import secrets, sys; sys.stdout.write(secrets.token_hex(32))' | \
+     gcloud secrets create rupan-session-signing-key \
+       --project=rupan-515612 \
+       --replication-policy=automatic \
+       --data-file=-
+   ```
+
+   作成後は同じキーを再利用します。デプロイごとに作り直さないでください。Secret Managerに手入力する場合も、64桁の16進数だけを保存し、末尾の改行や空白を含めません。Git、チャット、フロントエンド、Dockerfileへ秘密キーを書きません。
+
+4. 実行用サービスアカウントに、新しいキーを読む権限を与えます。
+
+   ```bash
+   gcloud secrets add-iam-policy-binding rupan-session-signing-key \
      --project=rupan-515612 \
      --member=serviceAccount:rupan-runtime@rupan-515612.iam.gserviceaccount.com \
      --role=roles/secretmanager.secretAccessor
    ```
 
-6. 新しいバックエンドのイメージをビルド・アップロードします。既存のイメージを再配置するだけでは今回のコードは反映されません。
+5. 新しいイメージをビルド・アップロードします。
 
    ```bash
    docker build --platform linux/amd64 \
-     -t asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.2.0 .
+     -t asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.3.0 .
    docker push \
-     asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.2.0
+     asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.3.0
    ```
 
-7. 新しいイメージ・環境変数・秘密キーをまとめて設定します。現在の認証必須のサービスに対して実行し、この段階では一般公開しません。秘密キーのバージョン番号が `1` 以外なら置き換えてください。
+6. イメージと署名キーをまとめて設定します。両方のSecret Managerのバージョン番号が `1` 以外なら置き換えます。今回のイメージだけを先に更新すると、署名キー不足で起動に失敗します。既存の一般公開設定はそのまま維持されます。
 
    ```bash
    gcloud run services update rupan-api \
      --project=rupan-515612 \
      --region=asia-northeast1 \
-     --image=asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.2.0 \
+     --image=asia-northeast1-docker.pkg.dev/rupan-515612/rupan/pose-server:v0.3.0 \
      --update-env-vars=ALLOWED_ORIGIN=https://rupan.sasabe.workers.dev,TURNSTILE_EXPECTED_HOSTNAME=rupan.sasabe.workers.dev \
-     --update-secrets=TURNSTILE_SECRET_KEY=rupan-turnstile-secret:1
+     --update-secrets=TURNSTILE_SECRET_KEY=rupan-turnstile-secret:1,SESSION_SIGNING_KEY=rupan-session-signing-key:1
    ```
 
-   秘密キーを環境変数へ渡す方法は、[Cloud RunのSecret Manager連携](https://docs.cloud.google.com/run/docs/configuring/services/secrets)を参照してください。新しいイメージではキーの設定が必須なので、イメージだけを先に更新すると起動に失敗します。
+   [Cloud RunのSecret Manager連携](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
-8. `gcloud run services proxy rupan-api --project=rupan-515612 --region=asia-northeast1 --port=8081` を起動し、別のターミナルで以下を確認します。
+7. 必要なら `gcloud run services proxy rupan-api --project=rupan-515612 --region=asia-northeast1 --port=8081` を起動し、別のターミナルから確認します。
 
    ```bash
    curl -i -H 'Origin: https://rupan.sasabe.workers.dev' \
@@ -179,13 +209,19 @@ Cloudflareは、管理画面で設定した値をビルド環境に渡します�
    curl -i -X POST -H 'Origin: https://rupan.sasabe.workers.dev' \
      -H 'Content-Type: application/json' --data '{}' \
      http://localhost:8081/api/v1/pnp
+   curl -i -X POST -H 'Origin: https://rupan.sasabe.workers.dev' \
+     http://localhost:8081/api/v1/session
    ```
 
-   ヘルスチェックは200と `{"status":"ok"}`、トークンなしのPnPは403になることを確認します。どちらも `Access-Control-Allow-Origin: https://rupan.sasabe.workers.dev` を返します。公開画面のヘルスチェックは、Cloud Runの一般公開設定を行うまでは引き続き `disconnected` です。一般公開後は、実際のTurnstileでPnPが成功することと、キャンセルした場合に計算を送信しないことも確認します。
+   順に200（`{"status":"ok"}`）、401（セッションなしのPnP）、403（Turnstileトークンなしの発行）になります。いずれも許可したオリジンのCORSヘッダーを返します。
+
+8. 変更をGitHubへpushし、Cloudflareでフロントエンドを再ビルド・再配置します。新しいフロントエンド用の環境変数はありません。入口から作業画面を開き、最初の確認後にPnPを繰り返しても確認が出ないことと、`Guide / About ↗` が別タブを開くことを確認します。
+
+APIの認証方式が変わるため、バックエンドとフロントエンドを続けて更新してください。更新の間は旧画面からのPnPが失敗する場合があります。開いている作業画面は、未保存の内容をエクスポートしてから再読み込みします。
 
 ### Cloud Runを一般公開する
 
-上の認証付きプロキシ経由で、ヘルスチェックが200、トークンなしのPnPが403になることを確認し、フロントエンドもSitekeyを設定して再配置したら、一般公開設定を行います。イメージや環境変数の更新だけでは、Cloud Runの認証必須設定は解除されません。
+上の認証付きプロキシ経由で、ヘルスチェックが200、セッションなしのPnPが401になることを確認し、フロントエンドもSitekeyを設定して再配置したら、一般公開設定を行います。イメージや環境変数の更新だけでは、Cloud Runの認証必須設定は解除されません。
 
 ```bash
 gcloud run services update rupan-api \
@@ -196,7 +232,7 @@ gcloud run services update rupan-api \
 
 これはCloud Runの入口で要求していたGoogle Cloud IAMの認証を解除する設定です。Axumで実装したTurnstile検証とAPI利用制限は引き続き有効です。[Cloud Runの一般公開設定](https://docs.cloud.google.com/run/docs/authenticating/public)
 
-設定後に `https://rupan.sasabe.workers.dev/` を再読み込みし、`Backend: connected` になることを確認します。ヘルスチェックにTurnstileは不要なので、この表示だけではTurnstileの動作確認にはなりません。対応点を選んで **Solve PnP** を押し、Turnstileの確認後に姿勢推定が成功することも確認してください。
+設定後に `https://rupan.sasabe.workers.dev/annotate` を開き、`Backend: connected` になることを確認します。ヘルスチェックにTurnstileは不要なので、この表示だけでは確認の動作検証にはなりません。画面を開いた直後のTurnstileを完了し、対応点を選んで **Solve PnP** を繰り返し実行できることも確認してください。
 
 ## バックエンドのコンテナ化
 

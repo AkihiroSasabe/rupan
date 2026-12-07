@@ -8,6 +8,10 @@
 }
 
 .app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 12px 20px;
 
   border-bottom: 1px solid #d1d5db;
@@ -19,6 +23,28 @@
   margin: 0;
 
   font-size: 20px;
+}
+
+.guide-link {
+  flex-shrink: 0;
+  color: #1d4ed8;
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+
+.access-status {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.access-status button {
+  font: inherit;
+  cursor: pointer;
 }
 
 .annotation-page {

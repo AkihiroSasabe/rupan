@@ -1,0 +1,120 @@
+.landing-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 28px;
+  color: #1f2937;
+  line-height: 1.65;
+}
+.landing-page a {
+  color: #1d4ed8;
+  text-underline-offset: 4px;
+}
+.landing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+.landing-header .landing-brand {
+  color: #111827;
+  font-size: 24px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.landing-hero {
+  max-width: 760px;
+  padding: 72px 0 56px;
+}
+.landing-eyebrow {
+  color: #4b5563;
+  font-size: 14px;
+  letter-spacing: 0.05em;
+}
+.landing-hero h1 {
+  margin: 16px 0 24px;
+  color: #111827;
+  font-size: clamp(30px, 4vw, 46px);
+  line-height: 1.2;
+}
+.landing-hero > p {
+  max-width: 660px;
+}
+.landing-page .landing-cta {
+  display: inline-block;
+  margin: 16px 0 8px;
+  padding: 12px 22px;
+  border-radius: 6px;
+  color: white;
+  background: #1d4ed8;
+  text-decoration: none;
+  font-weight: 600;
+}
+.landing-page a:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 4px;
+}
+.landing-note {
+  color: #6b7280;
+  font-size: 14px;
+}
+.landing-page h2 {
+  font-size: 24px;
+}
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+  padding-left: 24px;
+}
+.landing-steps li {
+  padding-left: 4px;
+}
+.landing-steps h3 {
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+.landing-steps p {
+  margin-top: 0;
+  color: #4b5563;
+}
+.landing-demo {
+  margin: 48px 0 64px;
+}
+.landing-media {
+  display: grid;
+  place-content: center;
+  min-height: 250px;
+  padding: 28px;
+  border: 1px dashed #9ca3af;
+  border-radius: 8px;
+  background: #f9fafb;
+  text-align: center;
+}
+.landing-media p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.landing-media span {
+  color: #6b7280;
+  font-size: 14px;
+}
+.landing-footer {
+  padding: 24px 0;
+  border-top: 1px solid #e5e7eb;
+  color: #6b7280;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .landing-steps {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .landing-hero {
+    padding: 40px 0;
+  }
+  .landing-page {
+    padding: 0 20px;
+  }
+}

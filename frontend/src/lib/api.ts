@@ -7,3 +7,14 @@ const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "")
 export function apiUrl(path: string): string {
   return `${apiBaseUrl}${path}`;
 }
+
+// HTTPステータスを保持し、セッション切れと計算エラーを区別する。
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}

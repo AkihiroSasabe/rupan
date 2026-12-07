@@ -1,4 +1,4 @@
-import { apiUrl } from "../../../lib/api";
+import { ApiError, apiUrl } from "../../../lib/api";
 import type { Camera, Correspondence, PoseEstimationResult } from "../types";
 
 // Backend API DTO (DTO: Data Transfer Object)
@@ -80,7 +80,7 @@ type ErrorResponseDto = {
 export async function solvePnp(
   camera: Camera,
   correspondences: Correspondence[],
-  turnstileToken?: string,
+  sessionToken?: string,
 ): Promise<PoseEstimationResult> {
   const request: SolvePnpRequestDto = {
     camera: {
@@ -108,7 +108,7 @@ export async function solvePnp(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(turnstileToken ? { "X-Turnstile-Token": turnstileToken } : {}),
+      ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
     },
     body: JSON.stringify(request),
     signal: AbortSignal.timeout(20_000),
@@ -123,7 +123,7 @@ export async function solvePnp(
       // JSON error bodyではなかった場合は、
       // HTTP statusをそのまま使う。
     }
-    throw new Error(message);
+    throw new ApiError(response.status, message);
   }
   const data: SolvePnpResponseDto = await response.json();
   return {
