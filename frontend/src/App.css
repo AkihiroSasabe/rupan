@@ -37,7 +37,6 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 12px;
-  padding: 5px 12px;
   color: #4b5563;
   font-size: 12px;
 }
@@ -1354,6 +1353,10 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 }
 
 .app-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   padding: 8px 20px;
 
   border-top: 1px solid #d1d5db;

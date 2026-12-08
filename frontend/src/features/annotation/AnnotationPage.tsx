@@ -43,7 +43,7 @@ import {
 import EstimatedPosePanel from "./EstimatedPosePanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
-import { useAnnotationSession } from "../../components/useAnnotationSession";
+import type { useAnnotationSession } from "../../components/useAnnotationSession";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
 import { buildAnnotationExport } from "./annotationExport";
 import type { DepthImage } from "./depthImage";
@@ -120,8 +120,11 @@ function instanceStatus(instance: AnnotationInstance): string {
   return "New";
 }
 
-function AnnotationPage() {
-  const { withSession, accessNotice } = useAnnotationSession();
+function AnnotationPage({
+  withSession,
+}: {
+  withSession: ReturnType<typeof useAnnotationSession>["withSession"];
+}) {
   const [images, setImages] = useState<ImagePair[]>([SAMPLE_IMAGE_PAIR]);
   const [activeImageId, setActiveImageId] = useState<string | null>(
     SAMPLE_IMAGE_PAIR.id,
@@ -1195,7 +1198,6 @@ function AnnotationPage() {
 
   return (
     <main className="annotation-page">
-      {accessNotice}
       {isExporting && (
         <div className="export-overlay" role="status">
           Exporting annotations…

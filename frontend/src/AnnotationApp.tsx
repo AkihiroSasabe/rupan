@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import AnnotationPage from "./features/annotation/AnnotationPage";
+import { useAnnotationSession } from "./components/useAnnotationSession";
 import { apiUrl } from "./lib/api";
 
 import "./App.css";
@@ -22,6 +23,7 @@ function AnnotationApp() {
   //    最初の値は "checking..."（確認中）
   // setBackendStatus は backendStatus の値を更新するための関数
   const [backendStatus, setBackendStatus] = useState<string>("checking...");
+  const { withSession, accessNotice } = useAnnotationSession();
 
   // useEffect(() => {...}, [])
   //     第1引数：あとで実行してほしい関数
@@ -71,9 +73,12 @@ function AnnotationApp() {
         </a>
       </header>
 
-      <AnnotationPage />
+      <AnnotationPage withSession={withSession} />
 
-      <footer className="app-footer">Backend: {backendStatus}</footer>
+      <footer className="app-footer">
+        <span>Backend: {backendStatus}</span>
+        {accessNotice}
+      </footer>
     </div>
   );
 }
