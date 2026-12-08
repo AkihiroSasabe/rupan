@@ -5,12 +5,26 @@ import {
   createCameraCalibration,
 } from "../src/features/annotation/cameraCalibration.ts";
 import type { Camera } from "../src/features/annotation/types.ts";
+import {
+  cameraFromJson,
+  cameraToJson,
+} from "../src/features/annotation/types.ts";
 
 const camera: Camera = {
   intrinsics: { fx: 400, fy: 410, cx: 320, cy: 200 },
   distortion: { k1: 0, k2: 0, k3: 0, p1: 0, p2: 0 },
   imageSize: { width: 640, height: 400 },
 };
+
+test("カメラのJSONを再読み込みすると同じ設定に戻る", () => {
+  const original = {
+    ...camera,
+    distortion: { k1: -0.1, k2: 0.02, k3: 0.003, p1: 0.004, p2: -0.005 },
+  };
+  const json = JSON.parse(JSON.stringify(cameraToJson(original)));
+  assert.deepEqual(cameraFromJson(json), original);
+  assert.deepEqual(json.image_size, camera.imageSize);
+});
 
 test("未設定から手動入力でき、値と実画像のサイズがそろうまでカメラを作らない", () => {
   const calibration = createCameraCalibration();

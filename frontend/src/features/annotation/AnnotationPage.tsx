@@ -1278,32 +1278,41 @@ function AnnotationPage({
       </div>
 
       <div className="annotation-toolbar">
-        <button
-          type="button"
-          className="file-button"
-          disabled={isExporting}
-          onClick={() => setIsAnnotationImportOpen(true)}
-        >
-          Import annotations (JSON)
-        </button>
-        <button
-          type="button"
-          className="file-button"
-          disabled={isExporting}
-          onClick={exportAnnotations}
-        >
-          Export annotations (JSON)
-        </button>
-        {exportError && (
-          <p className="export-error" role="alert">
-            {exportError}
-          </p>
-        )}
-        <CameraLoader
-          key={activeImageId ?? "no-image"}
-          calibration={cameraCalibration}
-          onCameraChange={handleCameraChange}
-        />
+        <div className="annotation-toolbar-group">
+          <span className="toolbar-label">Annotations</span>
+          <button
+            type="button"
+            className="file-button"
+            aria-label="Import annotations"
+            disabled={isExporting}
+            onClick={() => setIsAnnotationImportOpen(true)}
+          >
+            Import
+          </button>
+          <button
+            type="button"
+            className="file-button"
+            aria-label="Export annotations"
+            disabled={isExporting}
+            onClick={exportAnnotations}
+          >
+            Export
+          </button>
+          {exportError && (
+            <p className="export-error" role="alert">
+              {exportError}
+            </p>
+          )}
+        </div>
+        <div className="annotation-toolbar-group camera-toolbar-group">
+          <span className="toolbar-label">Camera</span>
+          <CameraLoader
+            key={activeImageId ?? "no-image"}
+            calibration={cameraCalibration}
+            imageSize={imageSize}
+            onCameraChange={handleCameraChange}
+          />
+        </div>
       </div>
 
       <div className="annotation-results">

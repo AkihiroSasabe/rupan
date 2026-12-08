@@ -92,6 +92,14 @@ export function cameraFromJson(data: CameraJson): Camera {
   };
 }
 
+export function cameraToJson(camera: Camera): CameraJson {
+  return {
+    intrinsics: camera.intrinsics,
+    image_size: camera.imageSize,
+    distortion: camera.distortion,
+  };
+}
+
 export type Pose = {
   rotationMatrix: [
     [number, number, number],

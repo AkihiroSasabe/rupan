@@ -59,23 +59,61 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  padding: 12px;
+  padding: 12px 12px 6px;
   min-height: 0;
 }
 
 .annotation-toolbar {
-  flex: 0 0 48px;
+  flex: 0 0 auto;
 
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
 
   gap: 12px;
   min-width: 0;
-  padding: 0 12px 12px;
+  padding: 0 12px 6px;
+}
+
+.annotation-toolbar-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: white;
+}
+
+.camera-toolbar-group {
+  flex: 1;
+}
+
+.toolbar-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.annotation-toolbar .file-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.annotation-toolbar .export-error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 2;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  background: white;
+  border: 1px solid #d1d5db;
 }
 
 .camera-loader {
+  position: relative;
   flex: 1;
   min-width: 0;
 
