@@ -35,6 +35,7 @@ import type { ImageFileSource } from "./imageCollection";
 
 type PointCloudViewerProps = {
   camera: Camera | null;
+  activeInstanceId: string | null;
   pose: Pose | null;
   cadModelUrl: string | null;
   otherPoseInstances: PoseDisplayInstance[];
@@ -50,18 +51,6 @@ type PointCloudViewerProps = {
   onDepthScaleChange: (scale: number) => void;
   onOpen: () => void;
 };
-
-// NavigationCubeの面順序はThree.js座標の +X, -X, +Y, -Y, +Z, -Z。
-// 点群では OpenCV カメラ座標 (X, Y, Z) を (X, -Y, -Z) に変換しているため、
-// YとZの符号を入れ替えてカメラ座標系の軸名を表示する。
-const CAMERA_COORDINATE_FACE_LABELS = [
-  "+X",
-  "−X",
-  "−Y",
-  "+Y",
-  "−Z",
-  "+Z",
-] as const;
 
 function disposeObject(object: THREE.Object3D) {
   disposeCadObject(object);
@@ -120,6 +109,7 @@ function syncControlsTargetToCad(
 
 function PointCloudViewer({
   camera,
+  activeInstanceId,
   pose,
   cadModelUrl,
   otherPoseInstances,
@@ -200,6 +190,13 @@ function PointCloudViewer({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [projectionType, setProjectionType] =
     useState<ProjectionType>("orthographic");
+  const [navigationFrame, setNavigationFrame] = useState<"camera" | "object">(
+    "camera",
+  );
+  const [loadedCadUrl, setLoadedCadUrl] = useState<string | null>(null);
+  const objectFrameAvailable = Boolean(
+    activeInstanceId && pose && cadModelUrl && loadedCadUrl === cadModelUrl,
+  );
   const depthStatistics = useMemo(
     () => {
       if (observation?.kind === "point-cloud") {
@@ -339,7 +336,8 @@ function PointCloudViewer({
       controls,
       renderer.domElement,
       container,
-      CAMERA_COORDINATE_FACE_LABELS,
+      undefined,
+      true,
     );
 
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.8);
@@ -445,6 +443,25 @@ function PointCloudViewer({
     controls.setGizmosVisible(false);
     navigationCube.setMainCamera(nextCamera);
   }, [projectionType]);
+
+  // 姿勢とCADが利用可能になったとき、または注目対象が変わったときだけ自動選択する。
+  useEffect(() => {
+    setNavigationFrame(objectFrameAvailable ? "object" : "camera");
+  }, [activeInstanceId, objectFrameAvailable]);
+
+  useEffect(() => {
+    const navigationCube = navigationCubeRef.current;
+    if (!navigationCube) return;
+    // OpenCVのカメラ座標をThree.js座標へ変換し、物体座標では姿勢の回転も適用する。
+    const rotation =
+      navigationFrame === "object" && objectFrameAvailable && pose
+        ? new THREE.Quaternion().setFromRotationMatrix(poseToThreeMatrix(pose))
+        : new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(1, 0, 0),
+            Math.PI,
+          );
+    navigationCube.setFrameRotation(rotation);
+  }, [navigationFrame, objectFrameAvailable, pose]);
 
   // 深度画像、カメラ、Strideの変更時だけ点群Geometryを入れ替える。
   // ArcballControlsは作り直さないため、現在の視点は変わらない。
@@ -592,6 +609,7 @@ function PointCloudViewer({
         loadedCad = gltf.scene;
         poseRoot.add(loadedCad);
         cadLocalCenterRef.current = localCenter;
+        setLoadedCadUrl(cadModelUrl);
 
         const gizmo = new ScreenSpacePoseGizmo({
           scene,
@@ -619,6 +637,7 @@ function PointCloudViewer({
 
     return () => {
       isActive = false;
+      setLoadedCadUrl((current) => (current === cadModelUrl ? null : current));
       poseGizmoRef.current?.dispose();
       poseGizmoRef.current = null;
       scene.remove(poseRoot);
@@ -863,18 +882,34 @@ function PointCloudViewer({
               />
             </label>
           </div>
-          <label className="projection-control">
-            Projection
-            <select
-              value={projectionType}
-              onChange={(event) =>
-                setProjectionType(event.target.value as ProjectionType)
-              }
-            >
-              <option value="orthographic">Orthographic</option>
-              <option value="perspective">Perspective</option>
-            </select>
-          </label>
+          <div className="point-cloud-view-options">
+            <label className="projection-control">
+              Projection
+              <select
+                value={projectionType}
+                onChange={(event) =>
+                  setProjectionType(event.target.value as ProjectionType)
+                }
+              >
+                <option value="orthographic">Orthographic</option>
+                <option value="perspective">Perspective</option>
+              </select>
+            </label>
+            <label className="projection-control">
+              Navigation cube
+              <select
+                value={objectFrameAvailable ? navigationFrame : "camera"}
+                onChange={(event) =>
+                  setNavigationFrame(event.target.value as "camera" | "object")
+                }
+              >
+                <option value="camera">Camera</option>
+                <option value="object" disabled={!objectFrameAvailable}>
+                  Object
+                </option>
+              </select>
+            </label>
+          </div>
         </div>
       </div>
 

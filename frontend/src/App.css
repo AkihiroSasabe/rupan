@@ -977,6 +977,13 @@
   white-space: nowrap;
 }
 
+.point-cloud-view-options {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .depth-scale-input {
   width: 58px;
 }
@@ -1345,6 +1352,31 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
 }
 
 .navigation-cube-rotation-button:hover {
+  background: rgb(51 65 85 / 95%);
+}
+
+.navigation-cube-axis-buttons {
+  position: absolute;
+  top: 150px;
+  right: 10px;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(3, 32px);
+  gap: 4px;
+}
+
+.navigation-cube-axis-buttons button {
+  height: 25px;
+  padding: 0;
+  border: 1px solid #64748b;
+  border-radius: 4px;
+  background: rgb(15 23 42 / 88%);
+  color: #f8fafc;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.navigation-cube-axis-buttons button:hover {
   background: rgb(51 65 85 / 95%);
 }
 

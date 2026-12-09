@@ -53,7 +53,9 @@ export class NavigationCube {
   >;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
+  private readonly frameRotation = new THREE.Quaternion();
   private readonly faceTextures: THREE.CanvasTexture[] = [];
+  private readonly axisButtons: HTMLDivElement | null;
   private readonly rotateLeftButton: HTMLButtonElement;
   private readonly rotateRightButton: HTMLButtonElement;
   private readonly onCanvasPointerDown: (event: PointerEvent) => void;
@@ -66,6 +68,7 @@ export class NavigationCube {
     domElement: HTMLCanvasElement,
     container: HTMLElement,
     faceLabels: NavigationCubeFaceLabels = DEFAULT_FACE_LABELS,
+    showAxisButtons = false,
   ) {
     this.mainCamera = mainCamera;
     this.controls = controls;
@@ -108,6 +111,33 @@ export class NavigationCube {
     controlsElement.append(this.rotateLeftButton, this.rotateRightButton);
     container.appendChild(controlsElement);
 
+    this.axisButtons = showAxisButtons ? document.createElement("div") : null;
+    if (this.axisButtons) {
+      this.axisButtons.className = "navigation-cube-axis-buttons";
+      this.axisButtons.setAttribute("aria-label", "Navigation cube axis views");
+      [
+        ["−X", -1, 0, 0],
+        ["−Y", 0, -1, 0],
+        ["−Z", 0, 0, -1],
+        ["+X", 1, 0, 0],
+        ["+Y", 0, 1, 0],
+        ["+Z", 0, 0, 1],
+      ].forEach(([label, x, y, z]) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = String(label);
+        button.title = `View from ${label}`;
+        button.setAttribute("aria-label", `View from ${label}`);
+        button.addEventListener("click", () => {
+          this.moveToDirection(
+            new THREE.Vector3(Number(x), Number(y), Number(z)),
+          );
+        });
+        this.axisButtons!.appendChild(button);
+      });
+      container.appendChild(this.axisButtons);
+    }
+
     this.onCanvasPointerDown = (event) => {
       if (this.isInsideCube(event.clientX, event.clientY)) {
         event.preventDefault();
@@ -132,9 +162,16 @@ export class NavigationCube {
     this.restoreCameraUpFromOrientation();
   }
 
+  setFrameRotation(rotation: THREE.Quaternion) {
+    this.frameRotation.copy(rotation).normalize();
+  }
+
   render(renderer: THREE.WebGLRenderer) {
     // メインカメラの逆回転を使うことで、キューブは常に現在の視点と対応して見える。
-    this.cube.quaternion.copy(this.mainCamera.quaternion).invert();
+    this.cube.quaternion
+      .copy(this.mainCamera.quaternion)
+      .invert()
+      .multiply(this.frameRotation);
     this.cube.updateMatrixWorld();
 
     const viewport = renderer.getViewport(new THREE.Vector4());
@@ -165,6 +202,7 @@ export class NavigationCube {
     this.cube.material.forEach((material) => material.dispose());
     this.faceTextures.forEach((texture) => texture.dispose());
     this.rotateLeftButton.parentElement?.remove();
+    this.axisButtons?.remove();
   }
 
   private createViewAxisRotationButton(
@@ -250,6 +288,7 @@ export class NavigationCube {
   }
 
   private moveToDirection(direction: THREE.Vector3) {
+    direction.applyQuaternion(this.frameRotation);
     // `camera.up` は lookAt() に渡す基準値なので、カメラ回転から実際の画面上方向を取得する。
     const previousScreenUp = this.getScreenUpDirection();
     const nextScreenUp = this.getNextScreenUpDirection(
@@ -291,12 +330,14 @@ export class NavigationCube {
       new THREE.Vector3(0, -1, 0),
       new THREE.Vector3(0, 0, 1),
       new THREE.Vector3(0, 0, -1),
-    ].filter(
-      (candidate) =>
-        Math.abs(candidate.dot(direction)) < AXIS_ALIGNMENT_EPSILON,
-    );
+    ]
+      .map((axis) => axis.applyQuaternion(this.frameRotation))
+      .filter(
+        (candidate) =>
+          Math.abs(candidate.dot(direction)) < AXIS_ALIGNMENT_EPSILON,
+      );
 
-    // 面を選んだ場合は、視線に直交する世界座標の4軸方向だけから選ぶ。
+    // 面を選んだ場合は、選択中の座標系で視線に直交する4軸方向から選ぶ。
     if (worldAxisCandidates.length === 4) {
       return worldAxisCandidates.reduce((closestCandidate, candidate) =>
         candidate.dot(previousScreenUp) > closestCandidate.dot(previousScreenUp)
@@ -318,12 +359,14 @@ export class NavigationCube {
       new THREE.Vector3(1, 0, 0),
       new THREE.Vector3(0, 1, 0),
       new THREE.Vector3(0, 0, 1),
-    ].reduce((leastParallelAxis, candidate) =>
-      Math.abs(candidate.dot(direction)) <
-      Math.abs(leastParallelAxis.dot(direction))
-        ? candidate
-        : leastParallelAxis,
-    );
+    ]
+      .map((axis) => axis.applyQuaternion(this.frameRotation))
+      .reduce((leastParallelAxis, candidate) =>
+        Math.abs(candidate.dot(direction)) <
+        Math.abs(leastParallelAxis.dot(direction))
+          ? candidate
+          : leastParallelAxis,
+      );
     return fallbackAxis
       .addScaledVector(direction, -fallbackAxis.dot(direction))
       .normalize();

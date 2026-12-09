@@ -1262,6 +1262,7 @@ function AnnotationPage({
         />
 
         <PointCloudViewer
+          activeInstanceId={activeInstanceId}
           depthFile={activeImage?.depth ?? null}
           depthScaleMm={depthScaleMm}
           imageSize={imageSize}
