@@ -9,10 +9,11 @@ import {
   imageRegionFromDrag,
   imageToDisplay,
   isInsideImage,
+  panImageFromDrag,
   regionFromTransform,
   zoomImageAtPoint,
 } from "./imageViewport";
-import type { ImageRegion } from "./imageViewport";
+import type { ImageRegion, ImageTransform } from "./imageViewport";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
 // useEffect: 外部リソースの後始末などを、状態変化に合わせて実行する仕組み
 // ChangeEvent: TypeScript 用の「ファイル入力欄の値が変わったイベント」という型情報
@@ -108,6 +109,12 @@ function ImageViewer({
     pointerId: number;
     start: Point2;
   } | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    start: Point2;
+    transform: ImageTransform;
+  } | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
   const suppressPointClickRef = useRef(false);
   const editingId = editingCorrespondence?.id ?? null;
   const [editingViewOverride, setEditingViewOverride] = useState<{
@@ -153,9 +160,20 @@ function ImageViewer({
     setIsSelectingRegion(false);
   }
 
+  function cancelPan() {
+    const drag = panDragRef.current;
+    panDragRef.current = null;
+    setIsPanning(false);
+    const container = imageContainerRef.current;
+    if (drag && container?.hasPointerCapture(drag.pointerId)) {
+      container.releasePointerCapture(drag.pointerId);
+    }
+  }
+
   useEffect(() => {
     setEditingViewOverride(null);
     cancelRegionSelection();
+    cancelPan();
   }, [editingId]);
 
   useEffect(() => {
@@ -195,7 +213,7 @@ function ImageViewer({
     function handleWheel(event: WheelEvent) {
       // トラックパッドのピンチは Ctrl 付きのホイール操作として届く場合がある。
       event.preventDefault();
-      if (isSelectingRegion || event.deltaY === 0) return;
+      if (isSelectingRegion || panDragRef.current || event.deltaY === 0) return;
       const rect = container!.getBoundingClientRect();
       const unit =
         event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
@@ -282,7 +300,32 @@ function ImageViewer({
   }
 
   function handleRegionPointerDown(event: PointerEvent<HTMLDivElement>) {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return;
+    if (event.button === 2) {
+      if (
+        isSelectingRegion ||
+        !imageTransform ||
+        !imageInfo ||
+        !imageDisplaySize
+      )
+        return;
+      if (
+        imageInfo.width * imageTransform.scale <=
+          imageDisplaySize.width + 0.5 &&
+        imageInfo.height * imageTransform.scale <= imageDisplaySize.height + 0.5
+      )
+        return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      panDragRef.current = {
+        pointerId: event.pointerId,
+        start: { x: event.clientX, y: event.clientY },
+        transform: imageTransform,
+      };
+      setIsPanning(true);
+      return;
+    }
+    if (event.button !== 0) return;
     suppressPointClickRef.current = isSelectingRegion;
     if (!isSelectingRegion || !imageInfo) return;
     const start = pointerToImage(event);
@@ -294,6 +337,25 @@ function ImageViewer({
   }
 
   function handleRegionPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const pan = panDragRef.current;
+    if (
+      pan &&
+      pan.pointerId === event.pointerId &&
+      imageInfo &&
+      imageDisplaySize
+    ) {
+      const next = panImageFromDrag(
+        imageDisplaySize,
+        imageInfo,
+        pan.transform,
+        {
+          x: event.clientX - pan.start.x,
+          y: event.clientY - pan.start.y,
+        },
+      );
+      changeView(regionFromTransform(imageDisplaySize, next));
+      return;
+    }
     const drag = regionDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId || !imageInfo) return;
     const end = pointerToImage(event, true);
@@ -302,6 +364,10 @@ function ImageViewer({
   }
 
   function handleRegionPointerUp(event: PointerEvent<HTMLDivElement>) {
+    if (panDragRef.current?.pointerId === event.pointerId) {
+      cancelPan();
+      return;
+    }
     const drag = regionDragRef.current;
     if (
       !drag ||
@@ -329,6 +395,10 @@ function ImageViewer({
   }
 
   function handleRegionPointerCancel(event: PointerEvent<HTMLDivElement>) {
+    if (panDragRef.current?.pointerId === event.pointerId) {
+      cancelPan();
+      return;
+    }
     if (regionDragRef.current?.pointerId !== event.pointerId) return;
     regionDragRef.current = null;
     setSelectionRegion(null);
@@ -596,13 +666,14 @@ function ImageViewer({
           <div className="image-viewport">
             <div
               ref={imageContainerRef}
-              className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}`}
+              className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}${isPanning ? " is-panning" : ""}`}
               onPointerDown={handleRegionPointerDown}
               onPointerMove={handleRegionPointerMove}
               onPointerUp={handleRegionPointerUp}
               onPointerCancel={handleRegionPointerCancel}
               onLostPointerCapture={handleRegionPointerCancel}
               onClick={handleImageClick}
+              onContextMenu={(event) => event.preventDefault()}
             >
               <div
                 ref={imageStageRef}

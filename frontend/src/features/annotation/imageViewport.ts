@@ -69,6 +69,42 @@ export function clampImageOffset(
     : Math.max(viewport - image, Math.min(0, offset));
 }
 
+// 画像端で移動を止めつつ、編集開始時の余白からは滑らかに戻せるようにする。
+function panOffset(
+  start: number,
+  delta: number,
+  viewport: number,
+  image: number,
+) {
+  if (image <= viewport + 0.5) return start;
+  const minimum = Math.min(viewport - image, start);
+  const maximum = Math.max(0, start);
+  return Math.max(minimum, Math.min(maximum, start + delta));
+}
+
+export function panImageFromDrag(
+  viewport: ImageSize,
+  image: ImageSize,
+  transform: ImageTransform,
+  delta: Point2,
+): ImageTransform {
+  return {
+    ...transform,
+    offsetX: panOffset(
+      transform.offsetX,
+      delta.x,
+      viewport.width,
+      image.width * transform.scale,
+    ),
+    offsetY: panOffset(
+      transform.offsetY,
+      delta.y,
+      viewport.height,
+      image.height * transform.scale,
+    ),
+  };
+}
+
 export function zoomImageAtPoint(
   viewport: ImageSize,
   image: ImageSize,

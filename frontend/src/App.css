@@ -1185,6 +1185,12 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   user-select: none;
 }
 
+.image-container.is-panning,
+.image-container.is-panning img {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .image-zoom-selection {
   position: absolute;
   box-sizing: border-box;

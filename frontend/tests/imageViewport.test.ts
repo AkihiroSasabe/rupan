@@ -6,6 +6,7 @@ import {
   imageRegionFromDrag,
   imageToDisplay,
   isInsideImage,
+  panImageFromDrag,
   regionFromTransform,
   zoomImageAtPoint,
 } from "../src/features/annotation/imageViewport.ts";
@@ -28,6 +29,57 @@ test("全体表示・範囲拡大・編集時の8倍拡大で、同じ特徴点�
     near(recovered.x, point.x);
     near(recovered.y, point.y);
   }
+});
+
+test("ドラッグで画像を動かし、画像端と動かせない軸では止める", () => {
+  const viewport = { width: 800, height: 600 };
+  const image = { width: 1600, height: 1200 };
+  const initial = { scale: 1, offsetX: -400, offsetY: -300 };
+  const moved = panImageFromDrag(viewport, image, initial, { x: 100, y: -50 });
+  assert.deepEqual(moved, { scale: 1, offsetX: -300, offsetY: -350 });
+  const originalPoint = { x: 600, y: 450 };
+  assert.deepEqual(imageToDisplay(originalPoint, moved), { x: 300, y: 100 });
+  assert.deepEqual(displayToImage({ x: 300, y: 100 }, moved), originalPoint);
+  assert.deepEqual(
+    panImageFromDrag(viewport, image, initial, { x: 1000, y: -1000 }),
+    {
+      scale: 1,
+      offsetX: 0,
+      offsetY: -600,
+    },
+  );
+  const narrowImage = { width: 400, height: 1200 };
+  assert.deepEqual(
+    panImageFromDrag(
+      viewport,
+      narrowImage,
+      { scale: 1, offsetX: 200, offsetY: -300 },
+      { x: 100, y: 100 },
+    ),
+    {
+      scale: 1,
+      offsetX: 200,
+      offsetY: -200,
+    },
+  );
+});
+
+test("編集時に画像端の外側が見えていても、ドラッグ開始時に飛ばない", () => {
+  const viewport = { width: 800, height: 600 };
+  const image = { width: 1600, height: 1200 };
+  const initial = { scale: 1, offsetX: 100, offsetY: -700 };
+  assert.deepEqual(
+    panImageFromDrag(viewport, image, initial, { x: -10, y: 10 }),
+    {
+      scale: 1,
+      offsetX: 90,
+      offsetY: -690,
+    },
+  );
+  assert.deepEqual(
+    panImageFromDrag(viewport, image, initial, { x: 10, y: -10 }),
+    initial,
+  );
 });
 
 test("ホイール拡大ではポインター下の元画像座標を保ち、端では移動を制限する", () => {
