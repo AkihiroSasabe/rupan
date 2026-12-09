@@ -45,6 +45,61 @@ export function displayToImage(
   };
 }
 
+// 表示領域全体に対応する元画像上の範囲を求める。
+export function regionFromTransform(
+  viewport: ImageSize,
+  transform: ImageTransform,
+): ImageRegion {
+  return {
+    x: -transform.offsetX / transform.scale,
+    y: -transform.offsetY / transform.scale,
+    width: viewport.width / transform.scale,
+    height: viewport.height / transform.scale,
+  };
+}
+
+// 画像が表示領域より大きい軸は端で止め、小さい軸は中央に置く。
+export function clampImageOffset(
+  offset: number,
+  viewport: number,
+  image: number,
+) {
+  return image <= viewport
+    ? (viewport - image) / 2
+    : Math.max(viewport - image, Math.min(0, offset));
+}
+
+export function zoomImageAtPoint(
+  viewport: ImageSize,
+  image: ImageSize,
+  transform: ImageTransform,
+  point: Point2,
+  factor: number,
+): ImageTransform {
+  const minScale = Math.min(
+    viewport.width / image.width,
+    viewport.height / image.height,
+  );
+  const scale = Math.max(
+    minScale,
+    Math.min(minScale * 32, transform.scale * factor),
+  );
+  const anchor = displayToImage(point, transform);
+  return {
+    scale,
+    offsetX: clampImageOffset(
+      point.x - anchor.x * scale,
+      viewport.width,
+      image.width * scale,
+    ),
+    offsetY: clampImageOffset(
+      point.y - anchor.y * scale,
+      viewport.height,
+      image.height * scale,
+    ),
+  };
+}
+
 export function isInsideImage(point: Point2, image: ImageSize): boolean {
   return (
     point.x >= 0 &&

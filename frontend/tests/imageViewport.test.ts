@@ -6,6 +6,8 @@ import {
   imageRegionFromDrag,
   imageToDisplay,
   isInsideImage,
+  regionFromTransform,
+  zoomImageAtPoint,
 } from "../src/features/annotation/imageViewport.ts";
 
 function near(actual: number, expected: number) {
@@ -26,6 +28,36 @@ test("全体表示・範囲拡大・編集時の8倍拡大で、同じ特徴点�
     near(recovered.x, point.x);
     near(recovered.y, point.y);
   }
+});
+
+test("ホイール拡大ではポインター下の元画像座標を保ち、端では移動を制限する", () => {
+  const viewport = { width: 800, height: 600 };
+  const image = { width: 1600, height: 1200 };
+  const initial = fitImageRegion(viewport, { x: 0, y: 0, ...image });
+  const point = { x: 300, y: 250 };
+  const anchor = displayToImage(point, initial);
+  const zoomed = zoomImageAtPoint(viewport, image, initial, point, 2);
+  const after = displayToImage(point, zoomed);
+  near(after.x, anchor.x);
+  near(after.y, anchor.y);
+  assert.deepEqual(
+    fitImageRegion(viewport, regionFromTransform(viewport, zoomed)),
+    zoomed,
+  );
+  const edge = zoomImageAtPoint(
+    viewport,
+    image,
+    zoomed,
+    { x: 800, y: 600 },
+    0.5,
+  );
+  near(edge.offsetX, 0);
+  near(edge.offsetY, 0);
+  near(edge.scale, initial.scale);
+  near(
+    zoomImageAtPoint(viewport, image, initial, point, 1000).scale,
+    initial.scale * 32,
+  );
 });
 
 test("縦長の選択範囲は変形させず、全体を中央へ収める", () => {

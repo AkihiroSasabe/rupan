@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, PointerEvent } from "react";
 import CadOverlay from "./CadOverlay";
 import ViewerFileHeader from "./ViewerFileHeader";
@@ -9,6 +9,8 @@ import {
   imageRegionFromDrag,
   imageToDisplay,
   isInsideImage,
+  regionFromTransform,
+  zoomImageAtPoint,
 } from "./imageViewport";
 import type { ImageRegion } from "./imageViewport";
 // useState: 値を保存し、値が変わったら画面を更新する仕組み
@@ -95,6 +97,8 @@ function ImageViewer({
   const activePointInputAxisRef = useRef<keyof Point2 | null>(null);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
   const imageContainerRef = useRef<HTMLDivElement | null>(null);
+  const horizontalScrollRef = useRef<HTMLDivElement | null>(null);
+  const verticalScrollRef = useRef<HTMLDivElement | null>(null);
   const [zoomRegion, setZoomRegion] = useState<ImageRegion | null>(null);
   const [isSelectingRegion, setIsSelectingRegion] = useState(false);
   const [selectionRegion, setSelectionRegion] = useState<ImageRegion | null>(
@@ -172,6 +176,81 @@ function ImageViewer({
     } else {
       setZoomRegion(region);
     }
+  }
+
+  // スクロールバーの位置を表示中の画像に合わせる。
+  useLayoutEffect(() => {
+    if (!imageTransform) return;
+    const horizontal = horizontalScrollRef.current;
+    const vertical = verticalScrollRef.current;
+    if (horizontal)
+      horizontal.scrollLeft = Math.max(0, -imageTransform.offsetX);
+    if (vertical) vertical.scrollTop = Math.max(0, -imageTransform.offsetY);
+  });
+
+  useEffect(() => {
+    const container = imageContainerRef.current;
+    if (!container || !imageTransform || !imageInfo || !imageDisplaySize)
+      return;
+    function handleWheel(event: WheelEvent) {
+      // トラックパッドのピンチは Ctrl 付きのホイール操作として届く場合がある。
+      event.preventDefault();
+      if (isSelectingRegion || event.deltaY === 0) return;
+      const rect = container!.getBoundingClientRect();
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
+      const delta = Math.max(-300, Math.min(300, event.deltaY * unit));
+      const next = zoomImageAtPoint(
+        imageDisplaySize!,
+        imageInfo!,
+        imageTransform!,
+        { x: event.clientX - rect.left, y: event.clientY - rect.top },
+        Math.exp(-delta * 0.002),
+      );
+      const fitScale = Math.min(
+        imageDisplaySize!.width / imageInfo!.width,
+        imageDisplaySize!.height / imageInfo!.height,
+      );
+      changeView(
+        next.scale <= fitScale * (1 + 1e-10)
+          ? null
+          : regionFromTransform(imageDisplaySize!, next),
+      );
+    }
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  });
+
+  function handleScroll() {
+    if (!imageTransform || !imageDisplaySize) return;
+    const horizontal = horizontalScrollRef.current;
+    const vertical = verticalScrollRef.current;
+    if (!horizontal || !vertical) return;
+    // 画面との同期で発生したスクロールイベントは再処理しない。
+    const expectedX = Math.max(
+      0,
+      Math.min(
+        horizontal.scrollWidth - horizontal.clientWidth,
+        -imageTransform.offsetX,
+      ),
+    );
+    const expectedY = Math.max(
+      0,
+      Math.min(
+        vertical.scrollHeight - vertical.clientHeight,
+        -imageTransform.offsetY,
+      ),
+    );
+    const movedX = Math.abs(horizontal.scrollLeft - expectedX) >= 1;
+    const movedY = Math.abs(vertical.scrollTop - expectedY) >= 1;
+    if (!movedX && !movedY) return;
+    changeView(
+      regionFromTransform(imageDisplaySize, {
+        ...imageTransform,
+        offsetX: movedX ? -horizontal.scrollLeft : imageTransform.offsetX,
+        offsetY: movedY ? -vertical.scrollTop : imageTransform.offsetY,
+      }),
+    );
   }
 
   function handleZoomButton() {
@@ -514,140 +593,176 @@ function ImageViewer({
         {imageError ? (
           <p role="alert">{imageError}</p>
         ) : imageUrl ? (
-          <div
-            ref={imageContainerRef}
-            className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}`}
-            onPointerDown={handleRegionPointerDown}
-            onPointerMove={handleRegionPointerMove}
-            onPointerUp={handleRegionPointerUp}
-            onPointerCancel={handleRegionPointerCancel}
-            onLostPointerCapture={handleRegionPointerCancel}
-            onClick={handleImageClick}
-          >
+          <div className="image-viewport">
             <div
-              ref={imageStageRef}
-              className="image-stage"
-              style={
-                imageTransform
-                  ? {
-                      transform: `translate(${imageTransform.offsetX}px, ${imageTransform.offsetY}px) scale(${stageZoom})`,
-                      transformOrigin: "0 0",
-                    }
-                  : undefined
-              }
+              ref={imageContainerRef}
+              className={`image-container${isSelectingRegion ? " is-selecting-region" : ""}`}
+              onPointerDown={handleRegionPointerDown}
+              onPointerMove={handleRegionPointerMove}
+              onPointerUp={handleRegionPointerUp}
+              onPointerCancel={handleRegionPointerCancel}
+              onLostPointerCapture={handleRegionPointerCancel}
+              onClick={handleImageClick}
             >
-              <img
-                className={`image-viewer-image${
-                  isPointSelectionEnabled ? "" : " is-selection-disabled"
-                }`}
-                src={imageUrl}
-                style={{
-                  filter: gamma === 1 ? undefined : `url(#${gammaFilterId})`,
-                }}
-                alt={fileName ?? "Selected image"}
-                draggable={false}
-                onError={() => {
-                  setImageInfo(null);
-                  onImageSizeChange(null);
-                  setImageError("Failed to load the selected RGB image.");
-                }}
-                onLoad={(event) => {
-                  const image = event.currentTarget;
+              <div
+                ref={imageStageRef}
+                className="image-stage"
+                style={
+                  imageTransform
+                    ? {
+                        transform: `translate(${imageTransform.offsetX}px, ${imageTransform.offsetY}px) scale(${stageZoom})`,
+                        transformOrigin: "0 0",
+                      }
+                    : undefined
+                }
+              >
+                <img
+                  className={`image-viewer-image${
+                    isPointSelectionEnabled ? "" : " is-selection-disabled"
+                  }`}
+                  src={imageUrl}
+                  style={{
+                    filter: gamma === 1 ? undefined : `url(#${gammaFilterId})`,
+                  }}
+                  alt={fileName ?? "Selected image"}
+                  draggable={false}
+                  onError={() => {
+                    setImageInfo(null);
+                    onImageSizeChange(null);
+                    setImageError("Failed to load the selected RGB image.");
+                  }}
+                  onLoad={(event) => {
+                    const image = event.currentTarget;
 
-                  const size = {
-                    width: image.naturalWidth,
-                    height: image.naturalHeight,
-                  };
-                  setImageInfo(size);
-                  onImageSizeChange(size);
-                }}
-              />
-
-              {camera && poseInstances.length > 0 && imageInfo && (
-                <CadOverlay
-                  camera={camera}
-                  instances={poseInstances}
-                  showAllPoses={showAllPoses}
-                  imageWidth={imageInfo.width}
-                  imageHeight={imageInfo.height}
-                  opacity={overlayOpacity}
-                  axisDisplayMode={axisDisplayMode}
+                    const size = {
+                      width: image.naturalWidth,
+                      height: image.naturalHeight,
+                    };
+                    setImageInfo(size);
+                    onImageSizeChange(size);
+                  }}
                 />
-              )}
 
-              {imageInfo &&
-                correspondences.map((correspondence, index) => {
-                  // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
-                  // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
-                  // map(...) => {return ***} がセットの構文
-                  const isEditing =
-                    editingCorrespondence?.id === correspondence.id;
-                  if (isEditing && editingCorrespondence) {
-                    const p = editingCorrespondence.imagePoint;
+                {camera && poseInstances.length > 0 && imageInfo && (
+                  <CadOverlay
+                    camera={camera}
+                    instances={poseInstances}
+                    showAllPoses={showAllPoses}
+                    imageWidth={imageInfo.width}
+                    imageHeight={imageInfo.height}
+                    opacity={overlayOpacity}
+                    axisDisplayMode={axisDisplayMode}
+                  />
+                )}
 
+                {imageInfo &&
+                  correspondences.map((correspondence, index) => {
+                    // JavaScriptの && は本来「左側が真なら右側を評価して返す」という演算子
+                    // .map(...) は、配列の要素を先頭から1つずつ取り出して、それぞれを別の値に変換した新しい配列を作る機能
+                    // map(...) => {return ***} がセットの構文
+                    const isEditing =
+                      editingCorrespondence?.id === correspondence.id;
+                    if (isEditing && editingCorrespondence) {
+                      const p = editingCorrespondence.imagePoint;
+
+                      return (
+                        <div
+                          key={correspondence.id}
+                          className="image-editing-marker"
+                        >
+                          <div
+                            className="image-editing-horizontal-line"
+                            style={{
+                              top: `${(p.y / imageInfo.height) * 100}%`,
+                              height: `${1 / stageZoom}px`,
+                            }}
+                          />
+                          <div
+                            className="image-editing-vertical-line"
+                            style={{
+                              left: `${(p.x / imageInfo.width) * 100}%`,
+                              width: `${1 / stageZoom}px`,
+                            }}
+                          />
+                        </div>
+                      );
+                    }
+
+                    const p = correspondence.imagePoint;
+                    // return の中では、対応点ごとに1つの div を作っている。
                     return (
                       <div
                         key={correspondence.id}
-                        className="image-editing-marker"
+                        className="image-correspondence-marker"
+                        style={{
+                          left: `${(p.x / imageInfo.width) * 100}%`,
+                          top: `${(p.y / imageInfo.height) * 100}%`,
+                          transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
+                        }}
                       >
-                        <div
-                          className="image-editing-horizontal-line"
-                          style={{
-                            top: `${(p.y / imageInfo.height) * 100}%`,
-                            height: `${1 / stageZoom}px`,
-                          }}
-                        />
-                        <div
-                          className="image-editing-vertical-line"
-                          style={{
-                            left: `${(p.x / imageInfo.width) * 100}%`,
-                            width: `${1 / stageZoom}px`,
-                          }}
-                        />
+                        {index}
                       </div>
                     );
-                  }
+                  })}
 
-                  const p = correspondence.imagePoint;
-                  // return の中では、対応点ごとに1つの div を作っている。
-                  return (
-                    <div
-                      key={correspondence.id}
-                      className="image-correspondence-marker"
-                      style={{
-                        left: `${(p.x / imageInfo.width) * 100}%`,
-                        top: `${(p.y / imageInfo.height) * 100}%`,
-                        transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
-                      }}
-                    >
-                      {index}
-                    </div>
-                  );
-                })}
-
-              {point && imageInfo && (
+                {point && imageInfo && (
+                  <div
+                    className="image-point-marker"
+                    style={{
+                      left: `${(point.x / imageInfo.width) * 100}%`,
+                      top: `${(point.y / imageInfo.height) * 100}%`,
+                      transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
+                    }}
+                  ></div>
+                )}
+              </div>
+              {selectionRegion && selectionPosition && imageTransform && (
                 <div
-                  className="image-point-marker"
+                  className="image-zoom-selection"
+                  aria-hidden="true"
                   style={{
-                    left: `${(point.x / imageInfo.width) * 100}%`,
-                    top: `${(point.y / imageInfo.height) * 100}%`,
-                    transform: `translate(-50%, -50%) scale(${1 / stageZoom})`,
+                    left: selectionPosition.x,
+                    top: selectionPosition.y,
+                    width: selectionRegion.width * imageTransform.scale,
+                    height: selectionRegion.height * imageTransform.scale,
                   }}
-                ></div>
+                />
               )}
             </div>
-            {selectionRegion && selectionPosition && imageTransform && (
+            <div
+              ref={horizontalScrollRef}
+              className="image-scrollbar image-scrollbar-horizontal"
+              aria-label="Scroll image horizontally"
+              tabIndex={0}
+              onScroll={handleScroll}
+            >
               <div
-                className="image-zoom-selection"
-                aria-hidden="true"
                 style={{
-                  left: selectionPosition.x,
-                  top: selectionPosition.y,
-                  width: selectionRegion.width * imageTransform.scale,
-                  height: selectionRegion.height * imageTransform.scale,
+                  width:
+                    imageTransform && imageInfo
+                      ? imageInfo.width * imageTransform.scale
+                      : 0,
+                  height: 1,
                 }}
               />
-            )}
+            </div>
+            <div
+              ref={verticalScrollRef}
+              className="image-scrollbar image-scrollbar-vertical"
+              aria-label="Scroll image vertically"
+              tabIndex={0}
+              onScroll={handleScroll}
+            >
+              <div
+                style={{
+                  height:
+                    imageTransform && imageInfo
+                      ? imageInfo.height * imageTransform.scale
+                      : 0,
+                  width: 1,
+                }}
+              />
+            </div>
           </div>
         ) : (
           <p>No image selected. Use Open to add images.</p>
