@@ -41,12 +41,14 @@ import {
   type CameraCalibration,
 } from "./cameraCalibration";
 import EstimatedPosePanel from "./EstimatedPosePanel";
+import IcpPanel from "./IcpPanel";
 import InstancesPanel from "./InstancesPanel";
 import { solvePnp } from "./api/pnp";
 import type { useAnnotationSession } from "../../components/useAnnotationSession";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
 import { buildAnnotationExport } from "./annotationExport";
 import type { DepthImage } from "./depthImage";
+import type { PointCloudData } from "./pointCloudData";
 import {
   analyzeDepthResiduals,
   createMaskCentroidRayPose,
@@ -237,7 +239,59 @@ function AnnotationPage({
     cadModels.find((model) => model.id === cadViewerInstance?.cadModelId) ??
     cadModels[0] ??
     null;
-  const displayedPose = displayedPoseOf(activeInstance);
+  const basePose = displayedPoseOf(activeInstance);
+  const activeCadModelUrl = activeInstance?.cadModelUrl ?? null;
+  const [icpPreview, setIcpPreview] = useState<{
+    pose: Pose;
+    base: Pose;
+    camera: typeof camera;
+    source: DepthSource;
+    instanceId: string;
+    modelUrl: string;
+  } | null>(null);
+  const validIcpPreview =
+    icpPreview &&
+    icpPreview.base === basePose &&
+    icpPreview.camera === camera &&
+    icpPreview.source === depthSource &&
+    icpPreview.instanceId === activeInstanceId &&
+    icpPreview.modelUrl === activeCadModelUrl
+      ? icpPreview
+      : null;
+  const displayedPose = validIcpPreview?.pose ?? basePose;
+  useEffect(() => {
+    setIcpPreview(null);
+  }, [
+    basePose,
+    camera,
+    depthSource,
+    activeImageId,
+    activeInstanceId,
+    activeCadModelUrl,
+  ]);
+  const handleIcpPreview = useCallback(
+    (pose: Pose | null) => {
+      if (
+        !pose ||
+        !basePose ||
+        !depthSource ||
+        !activeInstanceId ||
+        !activeCadModelUrl
+      ) {
+        setIcpPreview(null);
+        return;
+      }
+      setIcpPreview({
+        pose,
+        base: basePose,
+        camera,
+        source: depthSource,
+        instanceId: activeInstanceId,
+        modelUrl: activeCadModelUrl,
+      });
+    },
+    [basePose, camera, depthSource, activeInstanceId, activeCadModelUrl],
+  );
   const activeCorrespondences = useMemo(
     () => resolveCorrespondences(activeInstance, cadPoints),
     [activeInstance, cadPoints],
@@ -336,10 +390,14 @@ function AnnotationPage({
   }, [nextDepthRunId, setInstances]);
 
   const handleDepthSourceChange = useCallback(
-    (depthImage: DepthImage | null, depthScaleMm: number) => {
+    (
+      depthImage: DepthImage | null,
+      depthScaleMm: number,
+      cloud: PointCloudData | null,
+    ) => {
       setDepthSource(
         depthImage
-          ? { image: depthImage, scaleMmPerValue: depthScaleMm }
+          ? { image: depthImage, scaleMmPerValue: depthScaleMm, cloud }
           : null,
       );
     },
@@ -1175,8 +1233,8 @@ function AnnotationPage({
 
   const poseInstances = useMemo<PoseDisplayInstance[]>(() => {
     return instances.flatMap((instance) => {
-      const pose = displayedPoseOf(instance);
       const isActive = instance.id === activeInstanceId;
+      const pose = isActive ? displayedPose : displayedPoseOf(instance);
       if (!pose || (!showAllPoses && !isActive)) {
         return [];
       }
@@ -1189,7 +1247,7 @@ function AnnotationPage({
         },
       ];
     });
-  }, [activeInstanceId, instances, showAllPoses]);
+  }, [activeInstanceId, instances, showAllPoses, displayedPose]);
 
   const otherPoseInstances = useMemo(
     () => poseInstances.filter((instance) => !instance.isActive),
@@ -1406,6 +1464,20 @@ function AnnotationPage({
               activeInstance?.depthRefinementError ?? depthEvaluation.error
             }
             hasDepthSource={Boolean(depthSource)}
+          />
+          <IcpPanel
+            key={`${activeImageId ?? "no-image"}:${activeInstanceId ?? "no-instance"}`}
+            pose={basePose}
+            camera={camera}
+            source={depthSource}
+            cadModelUrl={activeInstance?.cadModelUrl ?? null}
+            disabled={Boolean(
+              activeInstance?.isSolving || activeInstance?.isDepthRefining,
+            )}
+            onPreview={handleIcpPreview}
+            onApply={(pose) => {
+              if (validIcpPreview) handleManualPoseChange(pose);
+            }}
           />
         </section>
 

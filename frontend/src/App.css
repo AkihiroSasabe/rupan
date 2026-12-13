@@ -423,6 +423,34 @@
   line-height: 1.5;
 }
 
+.icp-panel {
+  border-top: 1px solid #d1d5db;
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.icp-panel h4 {
+  margin: 0;
+}
+
+.icp-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.icp-options label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.icp-options input {
+  width: 95px;
+}
+
 .pose-error-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

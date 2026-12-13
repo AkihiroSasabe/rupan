@@ -43,6 +43,7 @@ type PointCloudViewerProps = {
   onDepthSourceChange: (
     depthImage: DepthImage | null,
     depthScaleMm: number,
+    cloud: PointCloudData | null,
   ) => void;
   onPoseChange: (pose: Pose) => void;
   depthFile: ImageFileSource | null;
@@ -234,8 +235,8 @@ function PointCloudViewer({
 
   // 深度補正でも同じ画像とmm/valueを使えるように、親へ現在値を共有する。
   useEffect(() => {
-    onDepthSourceChange(usableDepth, depthScaleMm);
-  }, [usableDepth, depthScaleMm, onDepthSourceChange]);
+    onDepthSourceChange(usableDepth, depthScaleMm, importedCloud);
+  }, [usableDepth, depthScaleMm, importedCloud, onDepthSourceChange]);
 
   useEffect(() => {
     let isActive = true;

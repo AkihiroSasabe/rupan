@@ -8,9 +8,14 @@ import {
   type DepthResidualStatistics,
 } from "./depthTranslationRefinement";
 import type { DepthImage } from "./depthImage";
+import type { PointCloudData } from "./pointCloudData";
 import type { Camera, Pose } from "./types";
 
-export type DepthSource = { image: DepthImage; scaleMmPerValue: number };
+export type DepthSource = {
+  image: DepthImage;
+  scaleMmPerValue: number;
+  cloud?: PointCloudData | null;
+};
 
 export function useDepthStatistics(
   pose: Pose | null,

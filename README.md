@@ -273,3 +273,17 @@ curl http://127.0.0.1:3000/api/v1/health
 本アプリの初期表示用画像・深度マップ・3Dモデルには、MVTec ITODDデータセットの一部を使用しています。  
 提供元：MVTec Software GmbH。関連論文：Drost et al., “Introducing MVTec ITODD — A Dataset for 3D Object Recognition in Industry”, 2017。  
 データのライセンス：CC BY-NC-SA 4.0。
+
+### ICPによる姿勢の微調整
+
+PnPや手動調整でCADを観測に近づけた後、`ICP`で姿勢を微調整できます。計算はブラウザ内のRust製WebAssemblyで実行し、深度や点群をCloud Runへ送信しません。
+
+- `Visible surface and depth`：現在の姿勢で画像に見えるCAD表面を描画し、有効な深度を画像上の近傍で探します。深度が欠損した画素は対応点に使いません。点群を読み込んだ場合は、画像へ投影した深度を使用します。
+- `Full surface and point cloud`：PLYまたはPCDの元の3D点群と、CAD全表面から面積に応じて選んだ点を使います。CAD付近の観測点からCAD表面の最近傍を探すため、観測されていないCAD面を無理に対応させません。観測に含まれない裏面の形状は推定できません。近くの背景や別の物体は結果に影響することがあります。
+- `Point-to-point`は対応点同士の距離を使います。`Point-to-plane`は面に垂直な方向の距離を使います。投影型では観測深度の近傍から法線を作るため、深度が疎だと実行できない場合があります。全周囲モードではCAD表面の法線を使います。
+- `Max distance`は対応点として許容する3D距離です。`Search radius`は投影型で探す画像上の範囲です。両方式で大きな外れ値の重みを抑えます。初期姿勢や距離が不適切だと、誤った面に合うことがあります。
+- `One iteration`で1回、`Run up to 10`で最大10回計算します。`Previous` / `Next`で途中姿勢を確認し、`Apply`で採用します。`Discard`では元の姿勢に戻ります。適用後は通常の`Undo`で戻せます。対応数や距離のRMSEは、表示している反復の**更新前**の値です。再投影誤差と深度誤差も確認してください。
+
+平面や対称な形状では、観測から一部の方向を決められないことがあります。画面に弱い拘束の警告が出た場合は、見た目と再投影誤差を特に確認してください。投影型は歪み係数がゼロのカメラを前提とします。現状、全周囲モードも点群の画像投影を通じて読み込みを共有するため、同じ制限があります。
+
+Rust部分のソースは `frontend/wasm/icp/`、配布用Wasmは `frontend/src/features/annotation/icp.wasm` です。Rustコードを変更した場合は `rustup target add wasm32-unknown-unknown` を一度実行し、リポジトリ直下で `./frontend/wasm/build-icp.sh` を実行してWasmを更新します。通常のフロントエンドビルドは同梱のWasmを使うため、Rustのインストールは不要です。Rustのテストは `cargo test --manifest-path frontend/wasm/icp/Cargo.toml` で実行できます。
