@@ -15,10 +15,14 @@ struct Config {
     stride: usize,
 }
 
-struct ResultStep {
-    count: usize,
+type Pair = (V, V, V, f64);
+
+struct Correspondences {
+    pairs: Vec<Pair>,
     candidates: usize,
-    rmse: f64,
+}
+
+struct ResultStep {
     weak: bool,
     rotation: [[f64; 3]; 3],
     translation: V,
@@ -89,7 +93,11 @@ fn rotation(w: V) -> [[f64; 3]; 3] {
     r
 }
 
-fn step(cad: &[f32], depth: &[f32], c: Config) -> Result<ResultStep, &'static str> {
+fn projective_matches(
+    cad: &[f32],
+    depth: &[f32],
+    c: Config,
+) -> Result<Correspondences, &'static str> {
     if c.width.checked_mul(c.height) != Some(cad.len())
         || cad.len() != depth.len()
         || c.width < 3
@@ -152,15 +160,10 @@ fn step(cad: &[f32], depth: &[f32], c: Config) -> Result<ResultStep, &'static st
             }
         }
     }
-    solve_pairs(&pairs, candidates, c.plane, c.max_distance)
+    Ok(Correspondences { pairs, candidates })
 }
 
-fn solve_pairs(
-    pairs: &[(V, V, V, f64)],
-    candidates: usize,
-    plane: bool,
-    max_distance: f64,
-) -> Result<ResultStep, &'static str> {
+fn solve_pairs(pairs: &[Pair], plane: bool, max_distance: f64) -> Result<ResultStep, &'static str> {
     if pairs.len() < 12 {
         return Err("too few correspondences");
     }
@@ -179,9 +182,7 @@ fn solve_pairs(
         .max(1.0);
     let mut a = [[0.0; 6]; 6];
     let mut b = [0.0; 6];
-    let mut sum_sq = 0.0;
     for (p, q, n, dist) in pairs {
-        sum_sq += dist * dist;
         let local = sub(*p, center).map(|v| v / size);
         let diff = sub(*q, *p);
         let weight = if *dist <= max_distance / 3.0 {
@@ -267,9 +268,6 @@ fn solve_pairs(
         t[i] += center[i] - dot(r[i], center);
     }
     Ok(ResultStep {
-        count: pairs.len(),
-        candidates,
-        rmse: (sum_sq / pairs.len() as f64).sqrt(),
         weak,
         rotation: r,
         translation: t,
@@ -323,16 +321,36 @@ pub unsafe extern "C" fn icp_step(
     };
     let cad = unsafe { std::slice::from_raw_parts(cad, length) };
     let depth = unsafe { std::slice::from_raw_parts(depth, length) };
-    write_result(output, step(cad, depth, c));
+    write_result(
+        output,
+        projective_matches(cad, depth, c),
+        c.plane,
+        c.max_distance,
+    );
 }
 
-fn write_result(output: &mut [f64], result: Result<ResultStep, &'static str>) {
-    match result {
+fn write_result(
+    output: &mut [f64],
+    matches: Result<Correspondences, &'static str>,
+    plane: bool,
+    max_distance: f64,
+) {
+    output.fill(0.0);
+    let Ok(Correspondences { pairs, candidates }) = matches else {
+        output[0] = -1.0;
+        return;
+    };
+    // 姿勢を更新できない場合でも、この姿勢で測定した対応数と距離を返す。
+    output[1] = pairs.len() as f64;
+    output[2] = candidates as f64;
+    output[3] = if pairs.is_empty() {
+        f64::NAN
+    } else {
+        let sum_sq = pairs.iter().map(|pair| pair.3 * pair.3).sum::<f64>();
+        (sum_sq / pairs.len() as f64).sqrt()
+    };
+    match solve_pairs(&pairs, plane, max_distance) {
         Ok(result) => {
-            output[0] = 0.0;
-            output[1] = result.count as f64;
-            output[2] = result.candidates as f64;
-            output[3] = result.rmse;
             output[4] = if result.weak { 1.0 } else { 0.0 };
             for i in 0..3 {
                 for j in 0..3 {
@@ -439,14 +457,13 @@ fn nearest(
     }
 }
 
-fn full_step(
+fn full_matches(
     cad: &[f32],
     cloud: &[f32],
     pose: &[f64],
     scale: f64,
     max_distance: f64,
-    plane: bool,
-) -> Result<ResultStep, &'static str> {
+) -> Result<Correspondences, &'static str> {
     if cad.len() % 6 != 0
         || cloud.len() % 3 != 0
         || cad.len() < 72
@@ -531,7 +548,7 @@ fn full_step(
             pairs.push((sample.point, q, sample.normal, best.0.sqrt()));
         }
     }
-    solve_pairs(&pairs, candidates, plane, max_distance)
+    Ok(Correspondences { pairs, candidates })
 }
 
 // 全周囲点群では観測点からCAD表面の最近傍を探し、非重複のCAD面を無理に対応させない。
@@ -550,20 +567,21 @@ pub unsafe extern "C" fn icp_full_step(
     let output = unsafe { std::slice::from_raw_parts_mut(out, 17) };
     write_result(
         output,
-        full_step(
-            cad,
-            cloud,
-            &config[..12],
-            config[12],
-            config[13],
-            config[14] != 0.0,
-        ),
+        full_matches(cad, cloud, &config[..12], config[12], config[13]),
+        config[14] != 0.0,
+        config[13],
     );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn step(cad: &[f32], depth: &[f32], c: Config) -> Result<ResultStep, &'static str> {
+        let matches = projective_matches(cad, depth, c)?;
+        solve_pairs(&matches.pairs, c.plane, c.max_distance)
+    }
+
     #[test]
     fn full_surface_aligns_points_from_both_sides_and_ignores_distant_background() {
         let mut cad = Vec::new();
@@ -578,10 +596,11 @@ mod tests {
         }
         cloud.extend_from_slice(&[10000.0, 0.0, 0.0]);
         let pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 100.0];
+        let matches = full_matches(&cad, &cloud, &pose, 1.0, 10.0).unwrap();
+        assert_eq!(matches.pairs.len(), 800);
+        assert_eq!(matches.candidates, 800);
         for plane in [false, true] {
-            let result = full_step(&cad, &cloud, &pose, 1.0, 10.0, plane).unwrap();
-            assert_eq!(result.count, 800);
-            assert_eq!(result.candidates, 800);
+            let result = solve_pairs(&matches.pairs, plane, 10.0).unwrap();
             assert!((result.translation[2] - 5.0).abs() < 0.02);
         }
     }

@@ -30,6 +30,17 @@ type FullInit = {
 };
 type Run =
   { type: "step"; cad: Float32Array } | { type: "step-full"; pose: number[] };
+
+export type IcpEvaluation = {
+  result: number[];
+  updateError: string | null;
+};
+
+export type IcpResponse =
+  | { type: "ready" }
+  | ({ type: "result" } & IcpEvaluation)
+  | { type: "error"; message: string };
+
 let wasm: IcpExports;
 let depthPointer = 0,
   cadPointer = 0,
@@ -101,14 +112,16 @@ self.onmessage = async (event: MessageEvent<Init | FullInit | Run>) => {
         new Float64Array(wasm.memory.buffer, outputPointer, 17),
       );
       const messages: Record<number, string> = {
-        [-1]: "Invalid ICP input.",
         [-2]: "Too few valid correspondences. Check depth, distance, and overlap. Projective point-to-plane requires neighboring depth pixels for normals.",
         [-3]: "The update was too large or unstable. Adjust the initial pose or distance limit.",
         [-4]: "The available geometry is insufficient to calculate an update.",
       };
-      if (result[0] !== 0)
-        throw new Error(messages[result[0]] ?? "ICP calculation failed.");
-      self.postMessage({ type: "result", result });
+      if (result[0] === -1) throw new Error("Invalid ICP input.");
+      const updateError =
+        result[0] === 0
+          ? null
+          : (messages[result[0]] ?? "ICP calculation failed.");
+      self.postMessage({ type: "result", result, updateError });
     }
   } catch (error) {
     self.postMessage({

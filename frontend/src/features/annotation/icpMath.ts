@@ -2,10 +2,6 @@ import type { Pose } from "./types";
 
 export type IcpStep = {
   pose: Pose;
-  count: number;
-  candidates: number;
-  rmse: number;
-  weak: boolean;
   translationMm: number;
   rotationDegrees: number;
 };
@@ -28,10 +24,6 @@ export function composeIcpStep(pose: Pose, result: number[]): IcpStep {
   const cos = Math.max(-1, Math.min(1, (r[0][0] + r[1][1] + r[2][2] - 1) / 2));
   return {
     pose: { rotationMatrix, translation },
-    count: result[1],
-    candidates: result[2],
-    rmse: result[3],
-    weak: result[4] !== 0,
     translationMm,
     rotationDegrees: (Math.acos(cos) * 180) / Math.PI,
   };

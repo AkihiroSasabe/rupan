@@ -78,7 +78,20 @@ test("Wasmのpoint-to-planeは傾きを補正し、平面の拘束不足を示�
 
 test("対応点不足は成功として扱わない", () => {
   const cad = new Float32Array(64 * 64).fill(100);
-  assert.equal(run(cad, new Float32Array(cad.length), false)[0], -2);
+  const noMatches = run(cad, new Float32Array(cad.length), false);
+  assert.deepEqual(noMatches.slice(0, 3), [-2, 0, cad.length]);
+  assert.ok(Number.isNaN(noMatches[3]));
+
+  const sparseCad = new Float32Array(cad.length);
+  sparseCad[32 * 64 + 32] = 100;
+  const fewMatches = run(
+    sparseCad,
+    new Float32Array(cad.length).fill(105),
+    false,
+  );
+  assert.deepEqual(fewMatches.slice(0, 3), [-2, 1, 1]);
+  assert.ok(fewMatches[3] >= 5 && fewMatches[3] < 6);
+
   assert.equal(run(cad, new Float32Array(cad.length).fill(200), true)[0], -2);
 });
 

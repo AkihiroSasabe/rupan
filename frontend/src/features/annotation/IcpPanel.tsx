@@ -2,10 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { createCadDepthRenderSession } from "./cadDepthRenderer";
 import { sampleCadSurface } from "./icpCadSampling";
 import { composeIcpStep, type IcpStep } from "./icpMath";
+import type { IcpEvaluation, IcpResponse } from "./icpWorker";
 import type { Camera, Pose } from "./types";
 import type { DepthSource } from "./useDepthStatistics";
 
-type Entry = { pose: Pose; step: IcpStep | null };
+type Entry = {
+  pose: Pose;
+  step: IcpStep | null;
+  count: number;
+  candidates: number;
+  rmse: number;
+  weak: boolean;
+};
+
+function poseEntry(pose: Pose, result: number[], step: IcpStep | null): Entry {
+  const [, count, candidates, rmse, weak] = result;
+  return { pose, step, count, candidates, rmse, weak: weak !== 0 };
+}
+
 type Props = {
   pose: Pose | null;
   camera: Camera | null;
@@ -27,7 +41,7 @@ function IcpPanel({
 }: Props) {
   const [method, setMethod] = useState("plane");
   const [mode, setMode] = useState("projective");
-  const [maxDistance, setMaxDistance] = useState(10);
+  const [maxDistance, setMaxDistance] = useState(5);
   const [radius, setRadius] = useState(2);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [index, setIndex] = useState(0);
@@ -94,10 +108,8 @@ function IcpPanel({
     };
     setRunning(true);
     setError(null);
-    const current = entries.length
-      ? entries.slice(0, index + 1)
-      : [{ pose, step: null }];
-    let currentPose = current[current.length - 1].pose;
+    const current = entries.slice(0, index + 1);
+    let currentPose = current[index]?.pose ?? pose;
     try {
       let samples: Float32Array | null = null;
       if (mode === "full")
@@ -114,23 +126,17 @@ function IcpPanel({
         type: "module",
       });
       const send = (message: object, transfers: Transferable[] = []) =>
-        new Promise<number[] | null>((resolve, reject) => {
+        new Promise<IcpEvaluation | null>((resolve, reject) => {
           rejectPending = reject;
           worker!.onerror = () => {
             rejectPending = null;
             reject(new Error("ICP worker failed."));
           };
-          worker!.onmessage = (
-            event: MessageEvent<{
-              type: string;
-              result?: number[];
-              message?: string;
-            }>,
-          ) => {
+          worker!.onmessage = (event: MessageEvent<IcpResponse>) => {
             rejectPending = null;
             if (event.data.type === "error")
-              reject(new Error(event.data.message ?? "ICP failed."));
-            else resolve(event.data.result ?? null);
+              reject(new Error(event.data.message));
+            else resolve(event.data.type === "result" ? event.data : null);
           };
           worker!.postMessage(message, transfers);
         });
@@ -179,26 +185,41 @@ function IcpPanel({
           [depth.buffer],
         );
       }
-      for (let i = 0; i < iterations; i++) {
-        if (cancelled) break;
-        let result: number[] | null;
+      async function evaluate(poseToMeasure: Pose): Promise<IcpEvaluation> {
+        let evaluation: IcpEvaluation | null;
         if (mode === "full")
-          result = await send({
+          evaluation = await send({
             type: "step-full",
             pose: [
-              ...currentPose.rotationMatrix.flat(),
-              ...currentPose.translation,
+              ...poseToMeasure.rotationMatrix.flat(),
+              ...poseToMeasure.translation,
             ],
           });
         else {
           if (!session) throw new Error("CAD depth renderer is unavailable.");
-          const cad = session.render(currentPose).values;
-          result = await send({ type: "step", cad }, [cad.buffer]);
+          const cad = session.render(poseToMeasure).values;
+          evaluation = await send({ type: "step", cad }, [cad.buffer]);
         }
-        if (cancelled || !result) break;
-        const step = composeIcpStep(currentPose, result);
+        if (!evaluation) throw new Error("ICP evaluation failed.");
+        return evaluation;
+      }
+
+      if (cancelled) return;
+      let evaluation = await evaluate(currentPose);
+      if (cancelled) return;
+      if (current.length === 0) {
+        current.push(poseEntry(currentPose, evaluation.result, null));
+        setEntries([...current]);
+      }
+
+      for (let i = 0; i < iterations; i++) {
+        if (evaluation.updateError) throw new Error(evaluation.updateError);
+        const step = composeIcpStep(currentPose, evaluation.result);
+        // プレビューする姿勢を計測し、その対応点を次の反復にも使う。
+        evaluation = await evaluate(step.pose);
+        if (cancelled) break;
         currentPose = step.pose;
-        current.push({ pose: currentPose, step });
+        current.push(poseEntry(currentPose, evaluation.result, step));
         setEntries([...current]);
         setIndex(current.length - 1);
         onPreview(currentPose);
@@ -232,16 +253,9 @@ function IcpPanel({
     !disabled,
   );
   const selected = entries[index];
-  const step = selected?.step;
   return (
     <section className="icp-panel">
-      <h4>ICP</h4>
-      <p className="pose-help">
-        {mode === "full"
-          ? "Aligns the full CAD surface with nearby observed 3D points. Background points may affect the result."
-          : "Aligns the rendered visible CAD surface with valid depth."}{" "}
-        Preview is not saved until Apply.
-      </p>
+      <h4>Pose refinement with ICP</h4>
       {unsupportedDistortion && (
         <p className="pnp-error">ICP requires zero camera distortion.</p>
       )}
@@ -256,8 +270,10 @@ function IcpPanel({
               setMode(event.target.value);
             }}
           >
-            <option value="projective">Visible surface and depth</option>
-            <option value="full">Full surface and point cloud</option>
+            <option value="projective">
+              Visible CAD surface and depth map
+            </option>
+            <option value="full">Full CAD surface and point cloud</option>
           </select>
         </label>
         <label>
@@ -317,14 +333,14 @@ function IcpPanel({
           disabled={!ready || running}
           onClick={() => void run(1)}
         >
-          One iteration
+          Run 1 iteration
         </button>
         <button
           type="button"
           disabled={!ready || running}
           onClick={() => void run(10)}
         >
-          Run up to 10
+          Run up to 10 iterations
         </button>
         <button
           type="button"
@@ -346,80 +362,79 @@ function IcpPanel({
         </p>
       )}
       {entries.length > 1 && (
-        <>
-          <div className="pose-actions">
-            <button
-              type="button"
-              disabled={running || index === 0}
-              onClick={() => select(index - 1)}
-            >
-              Previous
-            </button>
+        <div className="pose-actions">
+          <button
+            type="button"
+            disabled={running || index === 0}
+            onClick={() => select(index - 1)}
+          >
+            Previous
+          </button>
+          <span>
+            Iteration {index} / {entries.length - 1}
+          </span>
+          <button
+            type="button"
+            disabled={running || index >= entries.length - 1}
+            onClick={() => select(index + 1)}
+          >
+            Next
+          </button>
+          <button
+            type="button"
+            disabled={running || index === 0 || !ready}
+            onClick={() => {
+              onApply(entries[index].pose);
+              clear();
+            }}
+          >
+            Apply
+          </button>
+          <button type="button" disabled={running} onClick={clear}>
+            Discard
+          </button>
+        </div>
+      )}
+      {selected && (
+        <div className="pose-metric-values">
+          <p>
             <span>
-              Iteration {index} / {entries.length - 1}
+              Matches /{" "}
+              {mode === "full" ? "nearby observed points" : "CAD candidates"}
             </span>
-            <button
-              type="button"
-              disabled={running || index >= entries.length - 1}
-              onClick={() => select(index + 1)}
-            >
-              Next
-            </button>
-            <button
-              type="button"
-              disabled={running || index === 0 || !ready}
-              onClick={() => {
-                onApply(entries[index].pose);
-                clear();
-              }}
-            >
-              Apply
-            </button>
-            <button type="button" disabled={running} onClick={clear}>
-              Discard
-            </button>
-          </div>
-          {step && (
-            <div className="pose-metric-values">
-              <p>
-                <span>
-                  Matches /{" "}
-                  {mode === "full"
-                    ? "nearby observed points"
-                    : "CAD candidates"}{" "}
-                  before this iteration
-                </span>
-                <strong>
-                  {step.count.toLocaleString()} /{" "}
-                  {step.candidates.toLocaleString()} (
-                  {((100 * step.count) / step.candidates).toFixed(1)}%)
-                </strong>
-              </p>
-              <p>
-                <span>Match distance RMSE before this iteration</span>
-                <strong>{step.rmse.toFixed(3)} mm</strong>
-              </p>
-              <p>
-                <span>Iteration change</span>
-                <strong>
-                  {step.translationMm.toFixed(3)} mm,{" "}
-                  {step.rotationDegrees.toFixed(3)}°
-                </strong>
-              </p>
-              {(step.count < 30 || step.count / step.candidates < 0.2) && (
-                <p className="pnp-error">
-                  Few points matched. The estimated pose may be unreliable.
-                </p>
-              )}
-              {step.weak && (
-                <p className="pnp-error">
-                  Some directions are weakly constrained by the observed
-                  geometry. Check the pose and reprojection error.
-                </p>
-              )}
-            </div>
+            <strong>
+              {selected.count.toLocaleString()} /{" "}
+              {selected.candidates.toLocaleString()}
+              {selected.candidates > 0 &&
+                ` (${((100 * selected.count) / selected.candidates).toFixed(1)}%)`}
+            </strong>
+          </p>
+          <p>
+            <span>Match distance RMSE</span>
+            <strong>
+              {selected.count > 0 ? `${selected.rmse.toFixed(3)} mm` : "—"}
+            </strong>
+          </p>
+          {selected.step && (
+            <p>
+              <span>Iteration change</span>
+              <strong>
+                {selected.step.translationMm.toFixed(3)} mm,{" "}
+                {selected.step.rotationDegrees.toFixed(3)}°
+              </strong>
+            </p>
           )}
-        </>
+          {(selected.count < 30 ||
+            selected.count < 0.2 * selected.candidates) && (
+            <p className="pnp-error">Few points matched at this pose.</p>
+          )}
+          {selected.weak && (
+            <p className="pnp-error">
+              Some directions are weakly constrained by the observed geometry.
+              Check the pose and reprojection error.
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
