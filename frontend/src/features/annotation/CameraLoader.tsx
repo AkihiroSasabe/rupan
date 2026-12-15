@@ -18,7 +18,7 @@ type CameraLoaderProps = {
 };
 
 type IntrinsicKey = keyof Camera["intrinsics"];
-type DistortionKey = keyof Camera["distortion"];
+// type DistortionKey = keyof Camera["distortion"];
 
 function CameraLoader({
   calibration,
@@ -97,20 +97,20 @@ function CameraLoader({
     });
   }
 
-  function handleDistortionChange(
-    key: DistortionKey,
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
-    loadIdRef.current++;
-    onCameraChange({
-      ...calibration,
-      imageSize: null,
-      distortion: {
-        ...calibration.distortion,
-        [key]: event.currentTarget.value,
-      },
-    });
-  }
+  // function handleDistortionChange(
+  //   key: DistortionKey,
+  //   event: ChangeEvent<HTMLInputElement>,
+  // ) {
+  //   loadIdRef.current++;
+  //   onCameraChange({
+  //     ...calibration,
+  //     imageSize: null,
+  //     distortion: {
+  //       ...calibration.distortion,
+  //       [key]: event.currentTarget.value,
+  //     },
+  //   });
+  // }
 
   return (
     <div className="camera-loader">
@@ -169,51 +169,6 @@ function CameraLoader({
             step="any"
             value={calibration.intrinsics.cy}
             onChange={(event) => handleIntrinsicChange("cy", event)}
-          />
-        </label>
-        <label>
-          k1
-          <input
-            type="number"
-            step="any"
-            value={calibration.distortion.k1}
-            onChange={(event) => handleDistortionChange("k1", event)}
-          />
-        </label>
-        <label>
-          k2
-          <input
-            type="number"
-            step="any"
-            value={calibration.distortion.k2}
-            onChange={(event) => handleDistortionChange("k2", event)}
-          />
-        </label>
-        <label>
-          k3
-          <input
-            type="number"
-            step="any"
-            value={calibration.distortion.k3}
-            onChange={(event) => handleDistortionChange("k3", event)}
-          />
-        </label>
-        <label>
-          p1
-          <input
-            type="number"
-            step="any"
-            value={calibration.distortion.p1}
-            onChange={(event) => handleDistortionChange("p1", event)}
-          />
-        </label>
-        <label>
-          p2
-          <input
-            type="number"
-            step="any"
-            value={calibration.distortion.p2}
-            onChange={(event) => handleDistortionChange("p2", event)}
           />
         </label>
       </div>
