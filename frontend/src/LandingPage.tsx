@@ -181,7 +181,10 @@ export default function LandingPage() {
                 <code>camera.json</code>{" "}
                 に保存できます。同じカメラ設定を使う画像では、
                 <code>Camera</code> 欄の <code>Import</code>{" "}
-                からそのファイルを読み込めます。
+                からそのファイルを読み込めます。登録済みの全画像に現在の設定を適用するには、
+                <code>Apply to all images</code>{" "}
+                を押します。画像ごとにカメラ設定や画像サイズが合っていることを確認し、
+                姿勢を推定済みの場合は適用後に再計算してください。
               </li>
             </ol>
           </section>

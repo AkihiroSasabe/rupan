@@ -124,12 +124,16 @@ function instanceStatus(instance: AnnotationInstance): string {
 
 function AnnotationPage({
   withSession,
+  startEmpty = false,
 }: {
   withSession: ReturnType<typeof useAnnotationSession>["withSession"];
+  startEmpty?: boolean;
 }) {
-  const [images, setImages] = useState<ImagePair[]>([SAMPLE_IMAGE_PAIR]);
+  const [images, setImages] = useState<ImagePair[]>(
+    startEmpty ? [] : [SAMPLE_IMAGE_PAIR],
+  );
   const [activeImageId, setActiveImageId] = useState<string | null>(
-    SAMPLE_IMAGE_PAIR.id,
+    startEmpty ? null : SAMPLE_IMAGE_PAIR.id,
   );
   const activeImageIdRef = useRef(activeImageId);
   activeImageIdRef.current = activeImageId;
@@ -142,7 +146,12 @@ function AnnotationPage({
   const [isCadLibraryOpen, setIsCadLibraryOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [cadModels, setCadModels] = useState<CadModel[]>([DEFAULT_CAD_MODEL]);
+  const [cadModels, setCadModels] = useState<CadModel[]>(
+    startEmpty ? [] : [DEFAULT_CAD_MODEL],
+  );
+  const [previewCadModelId, setPreviewCadModelId] = useState<string | null>(
+    null,
+  );
   const nextCadModelIdRef = useRef(1);
   const [depthScaleMm, setDepthScaleMm] = useState(0.1);
   const [imageSize, setImageSize] = useState<{
@@ -159,16 +168,18 @@ function AnnotationPage({
 
   // 注釈と3D点は全画像を通して一元管理し、画面には現在の画像のインスタンスだけを渡す。
   const [globalAnnotation, setAnnotation] = useState<AnnotationState>(() => ({
-    instances: [
-      createAnnotationInstance(
-        "instance-1",
-        0,
-        DEFAULT_CAD_MODEL.url,
-        DEFAULT_CAD_MODEL.name,
-        SAMPLE_IMAGE_PAIR.id,
-        DEFAULT_CAD_MODEL.id,
-      ),
-    ],
+    instances: startEmpty
+      ? []
+      : [
+          createAnnotationInstance(
+            "instance-1",
+            0,
+            DEFAULT_CAD_MODEL.url,
+            DEFAULT_CAD_MODEL.name,
+            SAMPLE_IMAGE_PAIR.id,
+            DEFAULT_CAD_MODEL.id,
+          ),
+        ],
     cadPoints: [],
   }));
   const annotation = useMemo<AnnotationState>(
@@ -199,9 +210,11 @@ function AnnotationPage({
   );
   const instancesRef = useRef(instances);
   const [activeInstanceId, setActiveInstanceId] = useState<string | null>(
-    "instance-1",
+    startEmpty ? null : "instance-1",
   );
-  const previousActiveInstanceIdRef = useRef<string | null>("instance-1");
+  const previousActiveInstanceIdRef = useRef<string | null>(
+    startEmpty ? null : "instance-1",
+  );
   const [showAllPoses, setShowAllPoses] = useState(false);
 
   // クリック途中の点はインスタンスをまたいで引き継がない。
@@ -237,6 +250,7 @@ function AnnotationPage({
     null;
   const displayedCadModel =
     cadModels.find((model) => model.id === cadViewerInstance?.cadModelId) ??
+    cadModels.find((model) => model.id === previewCadModelId) ??
     cadModels[0] ??
     null;
   const basePose = displayedPoseOf(activeInstance);
@@ -612,6 +626,50 @@ function AnnotationPage({
     clearAllDepthRefinements();
   }
 
+  function applyCameraToAllImages() {
+    if (
+      images.length < 2 ||
+      !cameraFromCalibration(cameraCalibration, imageSize)
+    )
+      return;
+    if (
+      !window.confirm(
+        "Apply the current camera settings to all images? Check that the parameters and image size match each image; they will not be adjusted automatically. Existing poses remain, but should be recalculated with the new camera settings.",
+      )
+    )
+      return;
+
+    for (const [id, editor] of savedEditorsRef.current) {
+      savedEditorsRef.current.set(id, {
+        ...editor,
+        cameraCalibration,
+      });
+    }
+    const affected = globalAnnotation.instances.filter(
+      (instance) => instance.imageId && instance.imageId !== activeImageId,
+    );
+    for (const instance of affected) {
+      nextPnpRunId(instance.id);
+      nextDepthRunId(instance.id);
+    }
+    const affectedIds = new Set(affected.map((instance) => instance.id));
+    setAnnotation((current) => ({
+      ...current,
+      instances: current.instances.map((instance) =>
+        affectedIds.has(instance.id)
+          ? {
+              ...instance,
+              poseHistory: clearRefinementHistory(instance.poseHistory),
+              pnpError: null,
+              depthRefinementError: null,
+              isSolving: false,
+              isDepthRefining: false,
+            }
+          : instance,
+      ),
+    }));
+  }
+
   function applyCadLibraryChanges(imports: CadImport[], removedIds: string[]) {
     const usage = cadUsage(globalAnnotation.instances);
     const removed = new Set(removedIds.filter((id) => !usage.get(id)));
@@ -651,13 +709,12 @@ function AnnotationPage({
 
   function selectCadModel(id: string) {
     const model = cadModels.find((item) => item.id === id);
-    if (
-      !activeInstance ||
-      !model ||
-      showAllPoses ||
-      activeInstance.cadModelId === id
-    )
+    if (!model || showAllPoses) return;
+    if (!activeInstance) {
+      setPreviewCadModelId(id);
       return;
+    }
+    if (activeInstance.cadModelId === id) return;
     const history = activeInstance.poseHistory;
     const hasAnnotations =
       activeInstance.correspondences.length > 0 ||
@@ -1305,7 +1362,7 @@ function AnnotationPage({
         <CadViewer
           cadModels={cadModels}
           selectedCadModelId={displayedCadModel?.id ?? ""}
-          canSelectCadModel={Boolean(activeInstance) && !showAllPoses}
+          canSelectCadModel={cadModels.length > 0 && !showAllPoses}
           onSelectCadModel={selectCadModel}
           onOpenCadLibrary={() => setIsCadLibraryOpen(true)}
           point={selectedObjectPoint}
@@ -1370,6 +1427,8 @@ function AnnotationPage({
             calibration={cameraCalibration}
             imageSize={imageSize}
             onCameraChange={handleCameraChange}
+            onApplyToAll={applyCameraToAllImages}
+            canApplyToAll={images.length > 1 && Boolean(camera)}
           />
         </div>
       </div>

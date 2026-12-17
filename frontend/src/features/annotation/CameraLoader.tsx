@@ -15,6 +15,8 @@ type CameraLoaderProps = {
   calibration: CameraCalibration;
   imageSize: ImageSize | null;
   onCameraChange: (calibration: CameraCalibration) => void;
+  onApplyToAll: () => void;
+  canApplyToAll: boolean;
 };
 
 type IntrinsicKey = keyof Camera["intrinsics"];
@@ -24,6 +26,8 @@ function CameraLoader({
   calibration,
   imageSize,
   onCameraChange,
+  onApplyToAll,
+  canApplyToAll,
 }: CameraLoaderProps) {
   const mountedRef = useRef(false);
   const loadIdRef = useRef(0);
@@ -132,6 +136,14 @@ function CameraLoader({
         onClick={exportCamera}
       >
         Export
+      </button>
+      <button
+        type="button"
+        className="file-button"
+        disabled={!canApplyToAll}
+        onClick={onApplyToAll}
+      >
+        Apply to all images
       </button>
 
       <div className="camera-parameter-fields">

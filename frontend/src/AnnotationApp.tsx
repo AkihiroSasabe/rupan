@@ -23,6 +23,7 @@ function AnnotationApp() {
   //    最初の値は "checking..."（確認中）
   // setBackendStatus は backendStatus の値を更新するための関数
   const [backendStatus, setBackendStatus] = useState<string>("checking...");
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const { withSession, accessNotice } = useAnnotationSession();
 
   // useEffect(() => {...}, [])
@@ -61,19 +62,41 @@ function AnnotationApp() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Rupan: Rusty Pose Annotation Tool</h1>
+        <div className="app-header-title">
+          <img src="/rupan_favicon_gear.png" alt="" className="app-logo" />
+          <h1>Rupan: Rusty Pose Annotation Tool</h1>
+          <button
+            type="button"
+            className="clear-workspace-button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Clear all images, CAD models, and annotations from this workspace? Unsaved work will be lost. Reload the page to restore the sample.",
+                )
+              ) {
+                setWorkspaceVersion((version) => version + 1);
+              }
+            }}
+          >
+            Clear workspace
+          </button>
+        </div>
         <a
           href="/"
           target="_blank"
           rel="noopener noreferrer"
           className="guide-link"
-          aria-label="Guide / About (opens in a new tab)"
+          aria-label="Home (opens in a new tab)"
         >
-          Guide / About ↗
+          Home ↗
         </a>
       </header>
 
-      <AnnotationPage withSession={withSession} />
+      <AnnotationPage
+        key={workspaceVersion}
+        withSession={withSession}
+        startEmpty={workspaceVersion > 0}
+      />
 
       <footer className="app-footer">
         <span>Backend: {backendStatus}</span>

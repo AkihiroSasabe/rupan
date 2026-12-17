@@ -25,6 +25,35 @@
   font-size: 20px;
 }
 
+.app-header-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-logo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.clear-workspace-button {
+  margin-left: 8px;
+  padding: 5px 9px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: white;
+  color: #4b5563;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.clear-workspace-button:hover {
+  background: #f3f4f6;
+}
+
 .guide-link {
   flex-shrink: 0;
   color: #1d4ed8;
