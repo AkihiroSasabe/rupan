@@ -4,10 +4,10 @@
 
 ## 画面構成
 
-- `/`：紹介・簡単な使い方を表示する入口ページ。`Start annotating` から作業画面を開きます。
+- `/`：紹介と使い方を表示する日本語の入口ページ。「作業画面を開く」から作業画面に進みます。
 - `/annotate`：アノテーションの作業画面。`Guide / About ↗` は入口ページを**新しいタブ**で開くため、元のタブの作業は残ります。
 
-入口の本文と素材の仮置きは `frontend/src/LandingPage.tsx`、見た目は `frontend/src/landing.css` で編集できます。スクリーンショットやGIFは後から追加する想定です。表示文言は英語、ソースコードのコメントは日本語で統一します。`wrangler.jsonc` のSPA設定により、公開後も `/annotate` を直接開けます。
+入口の本文は `frontend/src/LandingPage.tsx`、見た目は `frontend/src/landing.css` で編集できます。使い方に記載するボタン名や欄の名前には、作業画面の英語表記を使います。`wrangler.jsonc` のSPA設定により、公開後も `/annotate` を直接開けます。
 
 ## ローカルでの起動とバックエンドの設定
 

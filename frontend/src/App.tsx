@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import LandingPage from "./LandingPage";
 
 // 重い3D表示用のコードは、作業画面を開くときに読み込む。
@@ -6,6 +6,10 @@ const AnnotationApp = lazy(() => import("./AnnotationApp"));
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  useEffect(() => {
+    document.documentElement.lang = path === "/" ? "ja" : "en";
+  }, [path]);
+
   if (path === "/") return <LandingPage />;
   if (path === "/annotate") {
     return (
