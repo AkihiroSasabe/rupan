@@ -52,8 +52,68 @@
   outline: 3px solid #93c5fd;
   outline-offset: 4px;
 }
+.landing-layout h2[id],
+.landing-layout h3[id] {
+  scroll-margin-top: 24px;
+}
+.landing-toc-sidebar {
+  display: none;
+}
+.landing-toc-mobile {
+  margin-top: 28px;
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+.landing-toc-mobile summary {
+  padding: 4px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.landing-toc-mobile summary:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
+}
+.landing-toc-mobile .landing-toc {
+  margin-top: 8px;
+}
+.landing-page .landing-toc-title {
+  margin: 0 0 8px 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.landing-toc {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.landing-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.landing-toc li > ul {
+  padding-inline-start: 14px;
+}
+.landing-page .landing-toc a {
+  display: block;
+  padding: 5px 8px;
+  border-inline-start: 2px solid #e5e7eb;
+  color: #4b5563;
+  text-decoration: none;
+}
+.landing-page .landing-toc a:hover {
+  text-decoration: underline;
+}
+.landing-page .landing-toc a[aria-current="location"] {
+  border-inline-start-color: #1d4ed8;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.landing-page .landing-toc a:focus-visible {
+  outline-offset: -3px;
+}
 .landing-guide {
-  margin-top: 48px;
+  margin-top: 24px;
 }
 .landing-guide section + section {
   margin-top: 32px;
@@ -107,6 +167,41 @@
   border-top: 1px solid #e5e7eb;
   color: #4b5563;
   font-size: 14px;
+}
+@media (min-width: 1040px) {
+  .landing-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    column-gap: 36px;
+    max-width: 1232px;
+  }
+  .landing-layout .landing-main,
+  .landing-layout .landing-footer {
+    grid-column: 1;
+  }
+  .landing-layout .landing-main {
+    grid-row: 1;
+  }
+  .landing-layout .landing-footer {
+    grid-row: 2;
+  }
+  .landing-toc-sidebar {
+    display: block;
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: start;
+    position: sticky;
+    top: 24px;
+    max-height: calc(100vh - 48px);
+    margin-top: clamp(36px, 7vw, 72px);
+    overflow-y: auto;
+  }
+  .landing-toc-mobile {
+    display: none;
+  }
+  .landing-guide {
+    margin-top: 48px;
+  }
 }
 @media (max-width: 640px) {
   .landing-page {

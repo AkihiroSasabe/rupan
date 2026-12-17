@@ -1,8 +1,108 @@
+import { useEffect, useState } from "react";
 import "./landing.css";
 
-export default function LandingPage() {
+const introHeading = { id: "intro-title", title: "はじめに" };
+const guideHeading = { id: "guide-title", title: "使い方" };
+const guideSteps = {
+  prepare: { id: "prepare-title", title: "1. データを準備する" },
+  estimate: { id: "estimate-title", title: "2. 対応点を選んで姿勢を推定する" },
+  refine: { id: "refine-title", title: "3. 必要に応じて姿勢を調整する" },
+  export: { id: "export-title", title: "4. 結果を書き出す" },
+};
+const sourceHeading = {
+  id: "sample-source-title",
+  title: "サンプルデータの出典",
+};
+const stepHeadings = Object.values(guideSteps);
+const headings = [introHeading, guideHeading, ...stepHeadings, sourceHeading];
+
+function LandingToc({ activeId }: { activeId: string }) {
+  function headingLink({ id, title }: (typeof headings)[number]) {
+    return (
+      <a
+        href={`#${id}`}
+        aria-current={activeId === id ? "location" : undefined}
+      >
+        {title}
+      </a>
+    );
+  }
+
   return (
-    <div className="landing-page">
+    <nav className="landing-toc" aria-label="目次">
+      <ul>
+        <li>{headingLink(introHeading)}</li>
+        <li>
+          {headingLink(guideHeading)}
+          <ul>
+            {stepHeadings.map((heading) => (
+              <li key={heading.id}>{headingLink(heading)}</li>
+            ))}
+          </ul>
+        </li>
+        <li>{headingLink(sourceHeading)}</li>
+      </ul>
+    </nav>
+  );
+}
+
+export default function LandingPage() {
+  const [activeId, setActiveId] = useState(introHeading.id);
+
+  useEffect(() => {
+    const elements = headings.flatMap(({ id }) => {
+      const heading = document.getElementById(id);
+      return heading ? [heading] : [];
+    });
+    const linkedHeading = () =>
+      elements.find(({ id }) => window.location.hash === `#${id}`);
+    const scrollRoot = document.documentElement;
+
+    function updateActiveHeading() {
+      const remainingScroll =
+        scrollRoot.scrollHeight - window.innerHeight - window.scrollY;
+      const target = linkedHeading();
+
+      if (target) {
+        const top = target.getBoundingClientRect().top;
+        const margin = parseFloat(getComputedStyle(target).scrollMarginTop);
+        const reachedTarget = Math.abs(top - margin) <= 1;
+        const visibleAtEnd =
+          remainingScroll <= 1 && top >= margin && top < window.innerHeight;
+        if (reachedTarget || visibleAtEnd) {
+          setActiveId(target.id);
+          return;
+        }
+      }
+
+      // ページ末尾に近づくと判定位置を下げ、上端まで届かない見出しも拾う。
+      const endRange = window.innerHeight * 0.1;
+      const endProgress =
+        window.scrollY > 0
+          ? 1 - Math.min(1, Math.max(0, remainingScroll) / endRange)
+          : 0;
+      const readingLine = 72 + (window.innerHeight - 72) * endProgress;
+      const currentHeading = elements.findLast(
+        (heading) => heading.getBoundingClientRect().top <= readingLine,
+      );
+      setActiveId(currentHeading?.id ?? introHeading.id);
+    }
+
+    // 直リンクの見出しは、React がページを表示したあとにスクロールする。
+    linkedHeading()?.scrollIntoView();
+    updateActiveHeading();
+    window.addEventListener("scroll", updateActiveHeading, { passive: true });
+    window.addEventListener("resize", updateActiveHeading);
+    window.addEventListener("hashchange", updateActiveHeading);
+    return () => {
+      window.removeEventListener("scroll", updateActiveHeading);
+      window.removeEventListener("resize", updateActiveHeading);
+      window.removeEventListener("hashchange", updateActiveHeading);
+    };
+  }, []);
+
+  return (
+    <div className="landing-page landing-layout">
       <main className="landing-main">
         <h1>
           <img
@@ -14,8 +114,10 @@ export default function LandingPage() {
           />
           <span>Rupan: Rusty Pose Annotation Tool</span>
         </h1>
-        <section aria-labelledby="intro-title">
-          <h2 id="intro-title">はじめに</h2>
+        <section aria-labelledby={introHeading.id}>
+          <h2 id={introHeading.id} tabIndex={-1}>
+            {introHeading.title}
+          </h2>
           <p>
             Rupanは、ブラウザで使える6自由度の姿勢アノテーションツールです。撮影画像と3D
             CADモデルで同じ箇所を選ぶと、カメラから見た物体の位置と向きを推定できます。推定した姿勢は画像や点群に重ねて確認でき、手動や自動で調整できます。
@@ -26,11 +128,20 @@ export default function LandingPage() {
           </a>
         </section>
 
-        <section className="landing-guide" aria-labelledby="guide-title">
-          <h2 id="guide-title">使い方</h2>
+        <details className="landing-toc-mobile">
+          <summary>目次</summary>
+          <LandingToc activeId={activeId} />
+        </details>
 
-          <section aria-labelledby="prepare-title">
-            <h3 id="prepare-title">1. データを準備する</h3>
+        <section className="landing-guide" aria-labelledby={guideHeading.id}>
+          <h2 id={guideHeading.id} tabIndex={-1}>
+            {guideHeading.title}
+          </h2>
+
+          <section aria-labelledby={guideSteps.prepare.id}>
+            <h3 id={guideSteps.prepare.id} tabIndex={-1}>
+              {guideSteps.prepare.title}
+            </h3>
             <p>
               サンプルを使う場合は、画像・深度マップ・CADモデル・カメラ設定が読み込まれているので、手順2から始められます。
             </p>
@@ -75,8 +186,10 @@ export default function LandingPage() {
             </ol>
           </section>
 
-          <section aria-labelledby="estimate-title">
-            <h3 id="estimate-title">2. 対応点を選んで姿勢を推定する</h3>
+          <section aria-labelledby={guideSteps.estimate.id}>
+            <h3 id={guideSteps.estimate.id} tabIndex={-1}>
+              {guideSteps.estimate.title}
+            </h3>
             <ol>
               <li>
                 <code>Image</code>{" "}
@@ -104,14 +217,16 @@ export default function LandingPage() {
             </p>
           </section>
 
-          <section aria-labelledby="refine-title">
-            <h3 id="refine-title">3. 必要に応じて姿勢を調整する</h3>
+          <section aria-labelledby={guideSteps.refine.id}>
+            <h3 id={guideSteps.refine.id} tabIndex={-1}>
+              {guideSteps.refine.title}
+            </h3>
             <p>
               画像上でCADモデルが対象物と重なって見えても、奥行きにずれが残ることがあります。点群で重なり具合を確認し、必要に応じて姿勢を調整します。
             </p>
             <table
               className="landing-refinement"
-              aria-labelledby="refine-title"
+              aria-labelledby={guideSteps.refine.id}
             >
               <thead>
                 <tr>
@@ -159,8 +274,10 @@ export default function LandingPage() {
             </table>
           </section>
 
-          <section aria-labelledby="export-title">
-            <h3 id="export-title">4. 結果を書き出す</h3>
+          <section aria-labelledby={guideSteps.export.id}>
+            <h3 id={guideSteps.export.id} tabIndex={-1}>
+              {guideSteps.export.title}
+            </h3>
             <p>
               同じ画像に別の対象物がある場合は、<code>Instances</code> 欄の{" "}
               <code>New Instance</code>{" "}
@@ -176,8 +293,15 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="landing-footer" aria-labelledby="sample-source-title">
-        <h2 id="sample-source-title">サンプルデータの出典</h2>
+      <aside className="landing-toc-sidebar">
+        <p className="landing-toc-title">目次</p>
+        <LandingToc activeId={activeId} />
+      </aside>
+
+      <footer className="landing-footer" aria-labelledby={sourceHeading.id}>
+        <h2 id={sourceHeading.id} tabIndex={-1}>
+          {sourceHeading.title}
+        </h2>
         <p>
           サンプル画像・深度マップ・3Dモデルには、MVTec Software GmbHの{" "}
           <strong>MVTec ITODD</strong>{" "}
