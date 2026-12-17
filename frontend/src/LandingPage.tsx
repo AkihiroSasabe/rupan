@@ -3,14 +3,17 @@ import "./landing.css";
 export default function LandingPage() {
   return (
     <div className="landing-page">
-      <header className="landing-header">
-        <a href="/" className="landing-brand">
-          Rupan
-        </a>
-        <a href="/annotate">作業画面を開く</a>
-      </header>
       <main className="landing-main">
-        <h1>Rupan: Rusty Pose Annotation Tool</h1>
+        <h1>
+          <img
+            className="landing-title-icon"
+            src="/rupan_favicon_gear.png"
+            alt=""
+            width={40}
+            height={40}
+          />
+          <span>Rupan: Rusty Pose Annotation Tool</span>
+        </h1>
         <section aria-labelledby="intro-title">
           <h2 id="intro-title">はじめに</h2>
           <p>

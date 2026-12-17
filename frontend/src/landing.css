@@ -9,28 +9,25 @@
   color: #1d4ed8;
   text-underline-offset: 4px;
 }
-.landing-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 24px 0;
-  border-bottom: 1px solid #e5e7eb;
-}
-.landing-header .landing-brand {
-  color: #111827;
-  font-size: 24px;
-  font-weight: 700;
-  text-decoration: none;
-}
 .landing-main {
   padding-top: clamp(36px, 7vw, 72px);
 }
 .landing-main h1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   margin: 0 0 24px;
   color: #111827;
   font-size: clamp(30px, 4vw, 46px);
   line-height: 1.2;
+}
+.landing-title-icon {
+  --landing-title-icon-size: clamp(36px, 4vw, 40px);
+  flex: none;
+  inline-size: var(--landing-title-icon-size);
+  block-size: var(--landing-title-icon-size);
+  margin-block-start: calc((1lh - var(--landing-title-icon-size)) / 2);
+  object-fit: contain;
 }
 .landing-page h2 {
   margin: 0 0 12px;
