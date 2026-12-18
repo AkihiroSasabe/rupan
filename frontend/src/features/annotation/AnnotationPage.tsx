@@ -153,7 +153,7 @@ function AnnotationPage({
     null,
   );
   const nextCadModelIdRef = useRef(1);
-  const [depthScaleMm, setDepthScaleMm] = useState(0.1);
+  const [depthScaleMm, setDepthScaleMm] = useState(1);
   const [imageSize, setImageSize] = useState<{
     width: number;
     height: number;
@@ -1011,7 +1011,7 @@ function AnnotationPage({
     setActiveImageId(id);
     // 最後の画像を削除しても、カメラ設定と入力途中の値は残す。
     if (editor) setCameraCalibration(editor.cameraCalibration);
-    setDepthScaleMm(editor?.depthScaleMm ?? 0.1);
+    setDepthScaleMm(editor?.depthScaleMm ?? 1);
     setActiveInstanceId(editor?.activeInstanceId ?? null);
     previousActiveInstanceIdRef.current =
       editor?.previousActiveInstanceId ?? null;

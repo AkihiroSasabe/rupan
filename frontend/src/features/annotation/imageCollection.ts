@@ -28,8 +28,8 @@ export const SAMPLE_IMAGE_PAIR: ImagePair = {
   id: "sample-image",
   rgb: { name: "sample.png", url: "/bop/itodd/val/000001/gray_png/sample.png" },
   depth: {
-    name: "sample.png",
-    url: "/bop/itodd/val/000001/depth_png_0p1mm/sample.png",
+    name: "sample.tiff",
+    url: "/bop/itodd/val/000001/depth/sample.tiff",
   },
 };
 
