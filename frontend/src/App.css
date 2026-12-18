@@ -816,6 +816,52 @@
   color: #4b5563;
 }
 
+.image-import-file-info {
+  color: #4b5563;
+}
+
+.image-import-details {
+  margin-top: 16px;
+  color: #4b5563;
+  font-size: 13px;
+}
+
+.image-import-details summary {
+  cursor: pointer;
+}
+
+.image-import-details li + li {
+  margin-top: 8px;
+}
+
+.image-pair-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+
+.image-pair-heading span {
+  color: #4b5563;
+}
+
+@media (max-width: 540px) {
+  .image-import-inputs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .image-import-file-info + .file-button {
+    margin-top: 8px;
+  }
+
+  .image-import-scale {
+    flex-wrap: wrap;
+  }
+}
+
 .image-import-scale {
   display: flex;
   align-items: center;

@@ -106,11 +106,6 @@ export default function ImageImportDialog({
       }}
     >
       <h2 id="image-import-title">Manage images</h2>
-      <p>
-        Select equal numbers of RGB images and depth maps or point clouds. Each
-        group is sorted in lexicographic filename order, then paired by
-        position.
-      </p>
       <div className="image-import-inputs">
         <label className="file-button">
           <svg className="file-button-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -130,7 +125,7 @@ export default function ImageImportDialog({
             }}
           />
         </label>
-        <span>{rgb.length} selected</span>
+        <span className="image-import-file-info">PNG, JPG, WebP, BMP · {rgb.length} selected</span>
         <label className="file-button">
           <svg className="file-button-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1.5" />
@@ -149,18 +144,10 @@ export default function ImageImportDialog({
             }}
           />
         </label>
-        <span>{depth.length} selected</span>
+        <span className="image-import-file-info">PNG, TIFF / PLY, PCD · {depth.length} selected</span>
       </div>
-      <p className="image-import-hint">
-        Depth maps must be aligned to RGB and contain camera Z depth: 16-bit
-        grayscale, non-interlaced PNG or single-page, single-channel float32
-        TIFF. TIFF supports uncompressed, LZW and Deflate data in top-left
-        orientation. PLY/PCD point clouds must use RGB camera coordinates (X
-        right, Y down, Z forward). Point cloud depth is projected without
-        interpolation. Example filename order: 1.png, 10.png, 2.png.
-      </p>
       <label className="image-import-scale">
-        Depth / point cloud scale (mm/value)
+        Depth / point cloud scale (mm per value)
         <input
           type="number"
           min="0.000001"
@@ -169,19 +156,17 @@ export default function ImageImportDialog({
           onChange={(event) => setImportScale(event.target.value)}
         />
       </label>
-      <p className="image-import-hint">
-        Applies to all newly added pairs: 1 for values in mm, 1000 for values in
-        m, or 0.1 for 0.1 mm units. For point clouds, scales all XYZ
-        coordinates. File format does not determine units. Adjust each image
-        later using Point Cloud mm/value.
-      </p>
       {hasSelection && !validScale && (
         <p role="alert" className="image-import-error">
-          mm/value must be a positive number.
+          mm per value must be a positive number.
         </p>
       )}
+      <div className="image-pair-heading">
+        <strong>Image and depth data pairs</strong>
+        <span>Paired by filename order</span>
+      </div>
       <div className="image-pair-preview">
-        <table aria-label="Image pairs">
+        <table aria-label="Image and depth data pairs">
           <thead>
             <tr>
               <th scope="col">RGB image</th>
@@ -249,15 +234,39 @@ export default function ImageImportDialog({
           {error}
         </p>
       )}
-      {hasSelection && !error && (
-        <p>
-          Check the pairs before applying. Missing files can shift the pairing.
+      {removedIds.length > 0 && (
+        <p className="image-import-error">
+          Deleting a pair also removes its annotations.
         </p>
       )}
-      <p className="image-import-hint">
-        Apply saves additions and deletions. Deleting a pair also removes its
-        annotations. Cancel discards all changes.
-      </p>
+      <details className="image-import-details">
+        <summary>Format requirements</summary>
+        <ul>
+          <li>
+            <strong>Pairing</strong><br />
+            Select equal numbers of RGB images and depth maps or point clouds.<br />
+            Filename order is lexicographic: 1.png, 10.png, 2.png.<br />
+            Missing files can shift the pairs.
+          </li>
+          <li><strong>Depth maps:</strong> Aligned to RGB and containing camera Z depth.</li>
+          <li><strong>Depth PNG:</strong> 16-bit grayscale, non-interlaced.</li>
+          <li>
+            <strong>Depth TIFF:</strong> Single-page, single-channel float32.
+            Uncompressed, LZW or Deflate; top-left orientation.
+          </li>
+          <li>
+            <strong>Point clouds:</strong> RGB camera coordinates (X right, Y down,
+            Z forward).
+          </li>
+          <li>
+            <strong>Scale</strong><br />
+            Applies to newly added pairs. It multiplies depth pixel values or
+            point cloud XYZ coordinates.<br />
+            Use 1 for mm, 1000 for m, or 0.1 for 0.1 mm units.<br />
+            Adjust each image later using Point Cloud mm/value.
+          </li>
+        </ul>
+      </details>
       <div className="image-import-actions">
         <button type="button" onClick={onClose}>
           Cancel
