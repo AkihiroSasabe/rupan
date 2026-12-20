@@ -9,6 +9,7 @@ type ViewerFileHeaderProps = {
   onOpen?: () => void;
   children?: ReactNode;
   disabled?: boolean;
+  hideOpen?: boolean;
 };
 
 function ViewerFileHeader({
@@ -20,6 +21,7 @@ function ViewerFileHeader({
   onOpen,
   children,
   disabled = false,
+  hideOpen = false,
 }: ViewerFileHeaderProps) {
   const buttonContent = (
     <>
@@ -50,28 +52,29 @@ function ViewerFileHeader({
         </p>
       )}
 
-      {onOpen ? (
-        <button
-          type="button"
-          className="file-button"
-          aria-label={openLabel}
-          onClick={onOpen}
-          disabled={disabled}
-        >
-          {buttonContent}
-        </button>
-      ) : (
-        <label className="file-button" aria-disabled={disabled}>
-          {buttonContent}
-          <input
-            type="file"
-            accept={accept}
+      {!hideOpen &&
+        (onOpen ? (
+          <button
+            type="button"
+            className="file-button"
             aria-label={openLabel}
-            onChange={onFileChange}
+            onClick={onOpen}
             disabled={disabled}
-          />
-        </label>
-      )}
+          >
+            {buttonContent}
+          </button>
+        ) : (
+          <label className="file-button" aria-disabled={disabled}>
+            {buttonContent}
+            <input
+              type="file"
+              accept={accept}
+              aria-label={openLabel}
+              onChange={onFileChange}
+              disabled={disabled}
+            />
+          </label>
+        ))}
     </div>
   );
 }

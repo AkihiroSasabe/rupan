@@ -1681,3 +1681,78 @@ CSSの @ で始まるものは「at-rule（アットルール）」と呼ばれ�
   gap: 12px;
   margin-top: 16px;
 }
+
+/* 点群の操作を3段に収め、ファイル名を優先して省略する。 */
+.point-cloud-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  column-gap: 8px;
+}
+
+.point-cloud-header .viewer-title-row {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.point-cloud-header .viewer-file-name {
+  max-width: none;
+}
+
+.point-cloud-color {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.point-cloud-header .viewer-details-layout {
+  display: contents;
+}
+
+.point-cloud-header .viewer-details-row {
+  grid-column: 1 / 3;
+  grid-row: 2;
+}
+
+.point-cloud-view-options {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+.point-cloud-overlay {
+  margin-left: 0;
+}
+
+.point-cloud-overlay input[type="range"] {
+  width: 70px;
+}
+
+.point-cloud-panel {
+  container-type: inline-size;
+}
+
+@container (max-width: 420px) {
+  .point-cloud-header {
+    column-gap: 6px;
+    padding-inline: 8px;
+  }
+
+  .point-cloud-header h2 {
+    font-size: 14px;
+  }
+
+  .point-cloud-color,
+  .point-cloud-view-options .projection-control,
+  .point-cloud-overlay {
+    gap: 2px;
+    font-size: 10px;
+  }
+
+  .point-cloud-color select,
+  .point-cloud-view-options select {
+    padding: 2px;
+  }
+
+  .point-cloud-overlay input[type="range"] {
+    width: 60px;
+  }
+}

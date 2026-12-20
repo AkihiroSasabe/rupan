@@ -1379,10 +1379,10 @@ function AnnotationPage({
         <PointCloudViewer
           activeInstanceId={activeInstanceId}
           depthFile={activeImage?.depth ?? null}
+          imageFile={activeImage?.rgb ?? null}
           depthScaleMm={depthScaleMm}
           imageSize={imageSize}
           onDepthScaleChange={handleDepthScaleChange}
-          onOpen={() => setIsImportOpen(true)}
           camera={camera}
           pose={displayedPose}
           cadModelUrl={displayedCadModel?.url ?? null}

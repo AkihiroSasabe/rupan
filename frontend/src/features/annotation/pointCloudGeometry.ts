@@ -12,6 +12,7 @@ export function createImportedPointCloudGeometry(
   cloud: PointCloudData,
   scaleMm: number,
   stride: number,
+  useOriginalColors = true,
 ): PointCloudGeometry {
   if (!Number.isFinite(scaleMm) || scaleMm <= 0)
     throw new Error("mm/value must be a positive number.");
@@ -42,9 +43,13 @@ export function createImportedPointCloudGeometry(
     positions[target] = source[i] * scaleMm;
     positions[target + 1] = -source[i + 1] * scaleMm;
     positions[target + 2] = -source[i + 2] * scaleMm;
-    const originalColor = cloud.colors?.subarray(i, i + 3);
+    const originalColor = useOriginalColors
+      ? cloud.colors?.subarray(i, i + 3)
+      : null;
     if (originalColor?.every(Number.isFinite))
       colors.set(originalColor, target);
+    else if (useOriginalColors && cloud.colors)
+      colors.set([0.5, 0.5, 0.5], target);
     else {
       const depth = (source[i + 2] - minDepth) / range;
       colors.set(

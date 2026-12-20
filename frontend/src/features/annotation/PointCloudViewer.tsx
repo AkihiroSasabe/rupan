@@ -31,6 +31,11 @@ import {
   ScreenSpacePoseGizmo,
 } from "./ScreenSpacePoseGizmo";
 import ViewerFileHeader from "./ViewerFileHeader";
+import {
+  imagePointColor,
+  type ColorImage,
+  type PointColorMode,
+} from "./pointCloudColors";
 import type { ImageFileSource } from "./imageCollection";
 
 type PointCloudViewerProps = {
@@ -47,10 +52,10 @@ type PointCloudViewerProps = {
   ) => void;
   onPoseChange: (pose: Pose) => void;
   depthFile: ImageFileSource | null;
+  imageFile: ImageFileSource | null;
   depthScaleMm: number;
   imageSize: { width: number; height: number } | null;
   onDepthScaleChange: (scale: number) => void;
-  onOpen: () => void;
 };
 
 function disposeObject(object: THREE.Object3D) {
@@ -118,10 +123,10 @@ function PointCloudViewer({
   onDepthSourceChange,
   onPoseChange,
   depthFile,
+  imageFile,
   depthScaleMm,
   imageSize,
   onDepthScaleChange,
-  onOpen,
 }: PointCloudViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -132,6 +137,7 @@ function PointCloudViewer({
   const controlsRef = useRef<ArcballControlsWithTarget | null>(null);
   const navigationCubeRef = useRef<NavigationCube | null>(null);
   const pointCloudRef = useRef<THREE.Points | null>(null);
+  const normalWorkerRef = useRef<Worker | null>(null);
   const pointMaterialRef = useRef<THREE.PointsMaterial | null>(null);
   const fittedDepthImageRef = useRef<DepthImage | PointCloudData | null>(null);
   const poseRootRef = useRef<THREE.Group | null>(null);
@@ -194,6 +200,16 @@ function PointCloudViewer({
   const [navigationFrame, setNavigationFrame] = useState<"camera" | "object">(
     "camera",
   );
+  const [overlayOpacity, setOverlayOpacity] = useState(0.7);
+  const overlayOpacityRef = useRef(overlayOpacity);
+  overlayOpacityRef.current = overlayOpacity;
+  const [colorMode, setColorMode] = useState<PointColorMode>("depth");
+  const [loadedColorImage, setLoadedColorImage] = useState<{
+    source: ImageFileSource;
+    image: ColorImage;
+  } | null>(null);
+  const colorImage =
+    loadedColorImage?.source === imageFile ? loadedColorImage.image : null;
   const [loadedCadUrl, setLoadedCadUrl] = useState<string | null>(null);
   const objectFrameAvailable = Boolean(
     activeInstanceId && pose && cadModelUrl && loadedCadUrl === cadModelUrl,
@@ -286,6 +302,50 @@ function PointCloudViewer({
       controller.abort();
     };
   }, [depthFile]);
+
+  // Image表示に必要なときだけ画像を展開し、切り替え中の古い結果は破棄する。
+  useEffect(() => {
+    if (colorMode !== "image" || importedCloud?.colors || !imageFile) return;
+    let active = true;
+    const controller = new AbortController();
+    const source = imageFile;
+    async function loadImage() {
+      try {
+        const blob =
+          source.file ??
+          (await (async () => {
+            const response = await fetch(source.url, {
+              signal: controller.signal,
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.blob();
+          })());
+        const bitmap = await createImageBitmap(blob);
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Image pixels are unavailable.");
+          context.drawImage(bitmap, 0, 0);
+          const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
+          if (active) setLoadedColorImage({ source, image });
+        } finally {
+          bitmap.close();
+        }
+      } catch (error) {
+        if (active) {
+          setLoadedColorImage(null);
+          console.error("Failed to load point cloud image colors:", error);
+        }
+      }
+    }
+    void loadImage();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [colorMode, imageFile, importedCloud]);
 
   // Scene、Camera、ArcballControlsは一度だけ作る。
   // 点群の見た目を更新しても、ユーザーが動かした視点を維持するため。
@@ -474,6 +534,8 @@ function PointCloudViewer({
       return;
     }
 
+    normalWorkerRef.current?.terminate();
+    normalWorkerRef.current = null;
     removePointCloud(scene, pointCloudRef.current);
     pointCloudRef.current = null;
 
@@ -484,8 +546,69 @@ function PointCloudViewer({
     }
 
     const pointCloud = importedCloud
-      ? createImportedPointCloudGeometry(importedCloud, depthScaleMm, stride)
+      ? createImportedPointCloudGeometry(
+          importedCloud,
+          depthScaleMm,
+          stride,
+          colorMode === "image",
+        )
       : createPointCloudGeometry(usableDepth!, camera!, depthScaleMm, stride);
+    if (colorMode === "normal") {
+      const positions = pointCloud.geometry.getAttribute("position")
+        .array as Float32Array;
+      pointCloud.geometry.setAttribute(
+        "color",
+        new THREE.BufferAttribute(
+          new Float32Array(positions.length).fill(0.5),
+          3,
+        ),
+      );
+      const worker = new Worker(
+        new URL("./pointCloudNormalWorker.ts", import.meta.url),
+        { type: "module" },
+      );
+      const copy = positions.slice();
+      worker.onmessage = (event: MessageEvent<Float32Array>) => {
+        pointCloud.geometry.setAttribute(
+          "color",
+          new THREE.BufferAttribute(event.data, 3),
+        );
+        worker.terminate();
+      };
+      worker.onerror = () => worker.terminate();
+      worker.postMessage(copy, [copy.buffer]);
+      normalWorkerRef.current = worker;
+    } else if (colorMode === "image" && !importedCloud?.colors) {
+      const positions = pointCloud.geometry.getAttribute("position")
+        .array as Float32Array;
+      const colors = new Float32Array(positions.length).fill(0.5);
+      if (
+        colorImage &&
+        camera &&
+        camera.imageSize.width === colorImage.width &&
+        camera.imageSize.height === colorImage.height &&
+        (!usableDepth ||
+          importedCloud ||
+          (usableDepth.width === colorImage.width &&
+            usableDepth.height === colorImage.height))
+      ) {
+        for (let i = 0; i < positions.length; i += 3) {
+          const color = imagePointColor(
+            positions[i],
+            -positions[i + 1],
+            -positions[i + 2],
+            camera,
+            colorImage,
+            Boolean(importedCloud),
+          );
+          if (color) colors.set(color, i);
+        }
+      }
+      pointCloud.geometry.setAttribute(
+        "color",
+        new THREE.BufferAttribute(colors, 3),
+      );
+    }
     const fittedSource = importedCloud ?? usableDepth;
     const pointMaterial =
       pointMaterialRef.current ??
@@ -531,7 +654,19 @@ function PointCloudViewer({
         fittedDepthImageRef.current = fittedSource;
       }
     }
-  }, [camera, usableDepth, importedCloud, depthScaleMm, stride]);
+    return () => {
+      normalWorkerRef.current?.terminate();
+      normalWorkerRef.current = null;
+    };
+  }, [
+    camera,
+    usableDepth,
+    importedCloud,
+    depthScaleMm,
+    stride,
+    colorMode,
+    colorImage,
+  ]);
 
   // 点の見かけの大きさだけを更新する。Geometryと視点は維持する。
   useEffect(() => {
@@ -587,7 +722,7 @@ function PointCloudViewer({
           const overlayMaterials = originalMaterials.map((material) => {
             const cloned = material;
             cloned.transparent = true;
-            cloned.opacity = 0.7;
+            cloned.opacity = overlayOpacityRef.current;
             cloned.depthWrite = false;
             return cloned;
           });
@@ -695,7 +830,9 @@ function PointCloudViewer({
             const overlayMaterials = sourceMaterials.map((material) => {
               const cloned = material;
               cloned.transparent = true;
-              cloned.opacity = showAllPoses ? 0.7 : 0.24;
+              cloned.opacity = showAllPoses
+                ? overlayOpacityRef.current
+                : Math.min(overlayOpacityRef.current, 0.24);
               cloned.depthWrite = false;
               return cloned;
             });
@@ -732,6 +869,28 @@ function PointCloudViewer({
     // URL構成が変わったときだけモデルを読み直す。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherPoseModelKey]);
+
+  // CADの面だけを更新し、座標軸やギズモの透明度は変更しない。
+  useEffect(() => {
+    const update = (root: THREE.Object3D | null, opacity: number) => {
+      root?.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(child.material)
+          ? child.material
+          : [child.material];
+        materials.forEach((material) => {
+          material.opacity = opacity;
+        });
+      });
+    };
+    update(poseRootRef.current, overlayOpacity);
+    otherPoseRootsRef.current.forEach((root) =>
+      update(
+        root,
+        showAllPoses ? overlayOpacity : Math.min(overlayOpacity, 0.24),
+      ),
+    );
+  }, [overlayOpacity, showAllPoses]);
 
   // 非アクティブな姿勢の数値変更は、読み込み済みCADの行列だけへ反映する。
   useEffect(() => {
@@ -802,15 +961,40 @@ function PointCloudViewer({
                   : null));
 
   return (
-    <section className="viewer-panel">
-      <div className="viewer-header">
+    <section className="viewer-panel point-cloud-panel">
+      <div className="viewer-header point-cloud-header">
         <ViewerFileHeader
           title="Point Cloud"
           fileName={depthFile?.name ?? null}
           openLabel="Open images, depth maps and point clouds"
-          onOpen={onOpen}
+          hideOpen
         />
 
+        <label
+          className="point-cloud-color point-cloud-control"
+          title={
+            importedCloud?.colors
+              ? "Image uses colors from the point cloud file"
+              : "Image uses colors from the selected image"
+          }
+        >
+          Color
+          <select
+            value={colorMode}
+            onChange={(event) =>
+              setColorMode(event.target.value as PointColorMode)
+            }
+          >
+            <option value="depth">Depth</option>
+            <option
+              value="image"
+              disabled={!importedCloud?.colors && (!imageFile || !camera)}
+            >
+              Image
+            </option>
+            <option value="normal">Normal</option>
+          </select>
+        </label>
         <div className="viewer-details-layout">
           <div className="viewer-details-row">
             {observation && (
@@ -909,6 +1093,20 @@ function PointCloudViewer({
                   Object
                 </option>
               </select>
+            </label>
+            <label className="overlay-opacity point-cloud-overlay">
+              Overlay
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={overlayOpacity}
+                onChange={(event) =>
+                  setOverlayOpacity(Number(event.target.value))
+                }
+              />
+              {overlayOpacity.toFixed(2)}
             </label>
           </div>
         </div>
