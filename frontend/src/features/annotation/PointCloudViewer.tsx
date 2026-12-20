@@ -189,7 +189,7 @@ function PointCloudViewer({
         ? "The camera and depth image sizes do not match."
         : null;
   const usableDepth = imageSize && !sizeError ? depthImage : null;
-  const [stride, setStride] = useState(3);
+  const [stride, setStride] = useState(1);
   const [pointSize, setPointSize] = useState(2);
   const pointSizeRef = useRef(pointSize);
   const [pointCount, setPointCount] = useState(0);
