@@ -145,7 +145,9 @@ export default function LandingPage() {
             <p>
               サンプルを使う場合は、画像・深度マップ・CADモデル・カメラ設定が読み込まれているので、手順2から始められます。
             </p>
-            <p>自分のデータを使う場合は、次の手順で登録します。</p>
+            <p>
+              自分のデータを使う場合は、<code>Clear workspace</code> を押してから、次の手順で登録します。
+            </p>
             <ol>
               <li>
                 <strong>画像と深度データを選ぶ。</strong> <code>Image</code> の{" "}
