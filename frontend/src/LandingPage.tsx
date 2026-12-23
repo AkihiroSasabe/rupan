@@ -14,7 +14,12 @@ const sourceHeading = {
   title: "サンプルデータの出典",
 };
 const stepHeadings = Object.values(guideSteps);
-const headings = [introHeading, guideHeading, ...stepHeadings, sourceHeading];
+const headings = [
+  introHeading,
+  guideHeading,
+  ...stepHeadings,
+  sourceHeading,
+];
 
 function LandingToc({ activeId }: { activeId: string }) {
   function headingLink({ id, title }: (typeof headings)[number]) {
@@ -126,6 +131,19 @@ export default function LandingPage() {
           <a className="landing-cta" href="/annotate">
             作業画面を開く
           </a>
+          <div className="landing-video">
+            <p>デモ動画</p>
+            <video
+              controls
+              preload="none"
+              playsInline
+              aria-label="Rupanのデモ動画"
+              poster="/video/rupan-demo-poster.jpg"
+              src="/video/261223_rupan_how_to_use_v2_caption.mp4"
+            >
+              お使いのブラウザでは動画を再生できません。
+            </video>
+          </div>
         </section>
 
         <details className="landing-toc-mobile">

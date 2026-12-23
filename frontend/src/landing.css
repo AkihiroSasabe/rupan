@@ -112,8 +112,19 @@
 .landing-page .landing-toc a:focus-visible {
   outline-offset: -3px;
 }
+.landing-video,
 .landing-guide {
   margin-top: 24px;
+}
+.landing-page .landing-video p {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.landing-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #111827;
 }
 .landing-guide section + section {
   margin-top: 32px;
@@ -199,6 +210,7 @@
   .landing-toc-mobile {
     display: none;
   }
+  .landing-video,
   .landing-guide {
     margin-top: 48px;
   }
